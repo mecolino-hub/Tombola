@@ -38,6 +38,11 @@ final class Partita: ObservableObject {
     @Published var estratti: [Int] = []
     @Published var numeroInRotazione: Int?
     @Published var inEstrazione = false
+    @Published var automaticaAttiva = false
+    var intervalloSecondi = 5
+    private var compitoAutomatico: Task<Void, Never>?
+    private var vocePerAutomatica = true
+    private var smorfiaPerAutomatica = false
 
     private let synthesizer = AVSpeechSynthesizer()
     private let chiaveSalvataggio = "numeriEstratti"
@@ -75,11 +80,15 @@ final class Partita: ObservableObject {
             if voceAttiva {
                 parla(numero: finale, annunciaSmorfia: annunciaSmorfia)
             }
+            if finita {
+                fermaAutomatica()
+            }
         }
     }
 
     func annullaUltimo() {
         guard !inEstrazione, !estratti.isEmpty else { return }
+        fermaAutomatica()
         estratti.removeLast()
         salva()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -87,10 +96,38 @@ final class Partita: ObservableObject {
 
     func nuova() {
         guard !inEstrazione else { return }
+        fermaAutomatica()
         estratti = []
         numeroInRotazione = nil
         salva()
         fermaVoce()
+    }
+
+    func aggiornaImpostazioni(voceAttiva: Bool, annunciaSmorfia: Bool) {
+        vocePerAutomatica = voceAttiva
+        smorfiaPerAutomatica = annunciaSmorfia
+    }
+
+    func avviaAutomatica(voceAttiva: Bool, annunciaSmorfia: Bool) {
+        guard !automaticaAttiva, !finita else { return }
+        aggiornaImpostazioni(voceAttiva: voceAttiva,
+                             annunciaSmorfia: annunciaSmorfia)
+        automaticaAttiva = true
+        compitoAutomatico = Task {
+            while !Task.isCancelled && !finita {
+                estrai(voceAttiva: vocePerAutomatica,
+                       annunciaSmorfia: smorfiaPerAutomatica)
+                let attesa = UInt64(max(2, intervalloSecondi)) * 1_000_000_000
+                try? await Task.sleep(nanoseconds: attesa)
+            }
+            automaticaAttiva = false
+        }
+    }
+
+    func fermaAutomatica() {
+        compitoAutomatico?.cancel()
+        compitoAutomatico = nil
+        automaticaAttiva = false
     }
 
     func ripeti(annunciaSmorfia: Bool) {
@@ -122,6 +159,7 @@ struct ContentView: View {
     @AppStorage("voceAttiva") private var voceAttiva = true
     @AppStorage("annunciaSmorfia") private var annunciaSmorfia = false
     @State private var mostraConfermaNuova = false
+    @AppStorage("intervalloAutomatica") private var intervalloAutomatica = 5
 
     private let giallo = Color(red: 1.0, green: 0.77, blue: 0.0)
     private let rosso = Color(red: 0.78, green: 0.12, blue: 0.12)
@@ -141,6 +179,7 @@ struct ContentView: View {
                 didascalia
                 pulsanteEstrai
                 pulsantiSecondari
+                rigaAutomatica
                 interruttori
                 ultimiEstratti
                 tabellone
@@ -149,10 +188,24 @@ struct ContentView: View {
             .padding(.top, 6)
             .padding(.bottom, 10)
         }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+            partita.intervalloSecondi = intervalloAutomatica
+            partita.aggiornaImpostazioni(voceAttiva: voceAttiva,
+                                         annunciaSmorfia: annunciaSmorfia)
+        }
+        .onChange(of: intervalloAutomatica) { nuovo in
+            partita.intervalloSecondi = nuovo
+        }
+        .onChange(of: annunciaSmorfia) { _ in
+            partita.aggiornaImpostazioni(voceAttiva: voceAttiva,
+                                         annunciaSmorfia: annunciaSmorfia)
+        }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .onChange(of: voceAttiva) { attiva in
             if !attiva { partita.fermaVoce() }
+            partita.aggiornaImpostazioni(voceAttiva: voceAttiva,
+                                         annunciaSmorfia: annunciaSmorfia)
         }
         .alert("Nuova partita?", isPresented: $mostraConfermaNuova) {
             Button("Annulla", role: .cancel) { }
@@ -225,8 +278,8 @@ struct ContentView: View {
                 .background(giallo)
                 .cornerRadius(14)
         }
-        .disabled(partita.inEstrazione || partita.finita)
-        .opacity(partita.inEstrazione || partita.finita ? 0.55 : 1.0)
+        .disabled(partita.inEstrazione || partita.finita || partita.automaticaAttiva)
+        .opacity(partita.inEstrazione || partita.finita || partita.automaticaAttiva ? 0.55 : 1.0)
     }
 
     private var pulsantiSecondari: some View {
@@ -263,6 +316,56 @@ struct ContentView: View {
         }
         .disabled(disabilitato)
         .opacity(disabilitato ? 0.35 : 1.0)
+    }
+
+    private var rigaAutomatica: some View {
+        HStack(spacing: 8) {
+            Button {
+                if partita.automaticaAttiva {
+                    partita.fermaAutomatica()
+                } else {
+                    partita.intervalloSecondi = intervalloAutomatica
+                    partita.avviaAutomatica(voceAttiva: voceAttiva,
+                                            annunciaSmorfia: annunciaSmorfia)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: partita.automaticaAttiva
+                          ? "pause.fill" : "play.fill")
+                    Text(partita.automaticaAttiva
+                         ? "Ferma automatica" : "Estrazione automatica")
+                }
+                .font(.system(size: 15, weight: .bold))
+                .foregroundColor(partita.automaticaAttiva ? .white : .black)
+                .frame(maxWidth: .infinity)
+                .frame(height: 42)
+                .background(partita.automaticaAttiva ? rosso : giallo)
+                .cornerRadius(12)
+            }
+            .disabled(partita.finita)
+            .opacity(partita.finita ? 0.4 : 1.0)
+
+            HStack(spacing: 2) {
+                Button {
+                    intervalloAutomatica = max(2, intervalloAutomatica - 1)
+                } label: {
+                    Image(systemName: "minus")
+                        .frame(width: 34, height: 42)
+                }
+                Text("\(intervalloAutomatica)s")
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .frame(width: 42)
+                Button {
+                    intervalloAutomatica = min(30, intervalloAutomatica + 1)
+                } label: {
+                    Image(systemName: "plus")
+                        .frame(width: 34, height: 42)
+                }
+            }
+            .foregroundColor(.white)
+            .background(Color.white.opacity(0.14))
+            .cornerRadius(12)
+        }
     }
 
     private var interruttori: some View {
