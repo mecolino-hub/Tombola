@@ -1,0 +1,332 @@
+import SwiftUI
+import AVFoundation
+import UIKit
+
+// MARK: - Smorfia napoletana
+
+let smorfia: [Int: String] = [
+    1: "L'Italia", 2: "'A criatura", 3: "'A jatta", 4: "'O puorco", 5: "'A mano",
+    6: "Chella ca guarda 'nterra", 7: "'O vasetto", 8: "'A Madonna", 9: "'A figliata",
+    10: "'E fasule", 11: "'E suricille", 12: "'E surdate", 13: "Sant'Antonio",
+    14: "'O mbriaco", 15: "'O guaglione", 16: "'O culo", 17: "'A disgrazia",
+    18: "'O sanghe", 19: "'A resata", 20: "'A festa", 21: "'A femmena annura",
+    22: "'O pazzo", 23: "'O scemo", 24: "'E gguardie", 25: "Natale",
+    26: "Nanninella", 27: "'O cantero", 28: "'E zizze", 29: "'O pate d''e ccriature",
+    30: "'E palle d''o tenente", 31: "'O padrone 'e casa", 32: "'O capitone",
+    33: "L'anne 'e Cristo", 34: "'A capa", 35: "L'auciello", 36: "'E castagnelle",
+    37: "'O monaco", 38: "'E mazzate", 39: "'A funa 'ncanna", 40: "'A paposcia",
+    41: "'O curtiello", 42: "'O ccafè", 43: "'A femmena 'o balcone", 44: "'E ccancelle",
+    45: "'O vino buono", 46: "'E denare", 47: "'O muorto", 48: "'O muorto che parla",
+    49: "'O piezzo 'e carne", 50: "'O ppane", 51: "'O ciardino", 52: "'A mamma",
+    53: "'O viecchio", 54: "'O cappiello", 55: "'A museca", 56: "'A caruta",
+    57: "'O scartellato", 58: "'O paccotto", 59: "'E pile", 60: "'O lamiento",
+    61: "'O cacciatore", 62: "'O muorto acciso", 63: "'A sposa", 64: "'A sciammeria",
+    65: "'O chianto", 66: "'E ddoje zetelle", 67: "'O purpo int''a chitarra",
+    68: "'A zuppa cotta", 69: "Sott' e 'ncoppa", 70: "'O palazzo",
+    71: "L'ommo 'e merda", 72: "'A maraviglia", 73: "'O spitale", 74: "'A rotta",
+    75: "Pulcinella", 76: "'A funtana", 77: "'E diavule", 78: "'A bella figliola",
+    79: "'O mariuolo", 80: "'A vocca", 81: "'E sciure", 82: "'A tavula 'mbandita",
+    83: "'O maletiempo", 84: "'A cchiesa", 85: "L'anema 'o priatorio",
+    86: "'A puteca", 87: "'E perucchie", 88: "'E casecavalle", 89: "'A vecchia",
+    90: "'A paura"
+]
+
+// MARK: - Partita
+
+@MainActor
+final class Partita: ObservableObject {
+    @Published var estratti: [Int] = []
+    @Published var numeroInRotazione: Int?
+    @Published var inEstrazione = false
+
+    private let synthesizer = AVSpeechSynthesizer()
+    private let chiaveSalvataggio = "numeriEstratti"
+
+    var corrente: Int? { estratti.last }
+    var finita: Bool { estratti.count >= 90 }
+
+    init() {
+        if let salvati = UserDefaults.standard.string(forKey: chiaveSalvataggio) {
+            estratti = salvati.split(separator: ",").compactMap { Int($0) }
+        }
+    }
+
+    private func salva() {
+        let testo = estratti.map(String.init).joined(separator: ",")
+        UserDefaults.standard.set(testo, forKey: chiaveSalvataggio)
+    }
+
+    func estrai(voceAttiva: Bool, annunciaSmorfia: Bool) {
+        guard !inEstrazione, !finita else { return }
+        let rimasti = (1...90).filter { !estratti.contains($0) }
+        guard let finale = rimasti.randomElement() else { return }
+
+        inEstrazione = true
+        Task {
+            for _ in 0..<12 {
+                numeroInRotazione = rimasti.randomElement()
+                try? await Task.sleep(nanoseconds: 55_000_000)
+            }
+            estratti.append(finale)
+            numeroInRotazione = nil
+            inEstrazione = false
+            salva()
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            if voceAttiva {
+                parla(numero: finale, annunciaSmorfia: annunciaSmorfia)
+            }
+        }
+    }
+
+    func annullaUltimo() {
+        guard !inEstrazione, !estratti.isEmpty else { return }
+        estratti.removeLast()
+        salva()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+
+    func nuova() {
+        guard !inEstrazione else { return }
+        estratti = []
+        numeroInRotazione = nil
+        salva()
+        fermaVoce()
+    }
+
+    func ripeti(annunciaSmorfia: Bool) {
+        guard let corrente else { return }
+        parla(numero: corrente, annunciaSmorfia: annunciaSmorfia)
+    }
+
+    func fermaVoce() {
+        synthesizer.stopSpeaking(at: .immediate)
+    }
+
+    private func parla(numero: Int, annunciaSmorfia: Bool) {
+        synthesizer.stopSpeaking(at: .immediate)
+        var testo = "Numero \(numero)"
+        if annunciaSmorfia, let nome = smorfia[numero] {
+            testo += ". \(nome)"
+        }
+        let frase = AVSpeechUtterance(string: testo)
+        frase.voice = AVSpeechSynthesisVoice(language: "it-IT")
+        frase.rate = 0.48
+        synthesizer.speak(frase)
+    }
+}
+
+// MARK: - Schermata
+
+struct ContentView: View {
+    @StateObject private var partita = Partita()
+    @AppStorage("voceAttiva") private var voceAttiva = true
+    @AppStorage("annunciaSmorfia") private var annunciaSmorfia = false
+    @State private var mostraConfermaNuova = false
+
+    private let giallo = Color(red: 1.0, green: 0.77, blue: 0.0)
+    private let rosso = Color(red: 0.78, green: 0.12, blue: 0.12)
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color(red: 0.04, green: 0.24, blue: 0.18),
+                         Color(red: 0.02, green: 0.14, blue: 0.11)],
+                startPoint: .top, endPoint: .bottom
+            )
+            .ignoresSafeArea()
+
+            VStack(spacing: 10) {
+                intestazione
+                palla
+                didascalia
+                pulsanteEstrai
+                pulsantiSecondari
+                interruttori
+                ultimiEstratti
+                tabellone
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
+            .padding(.bottom, 10)
+        }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onChange(of: voceAttiva) { attiva in
+            if !attiva { partita.fermaVoce() }
+        }
+        .alert("Nuova partita?", isPresented: $mostraConfermaNuova) {
+            Button("Annulla", role: .cancel) { }
+            Button("Ricomincia", role: .destructive) { partita.nuova() }
+        } message: {
+            Text("Tutti i numeri estratti verranno cancellati.")
+        }
+    }
+
+    private var intestazione: some View {
+        HStack {
+            Text("TOMBOLA")
+                .font(.system(size: 30, weight: .heavy, design: .rounded))
+                .tracking(4)
+                .foregroundColor(giallo)
+            Spacer()
+            Text("\(partita.estratti.count) / 90")
+                .font(.system(size: 16, weight: .bold, design: .rounded))
+                .foregroundColor(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(Color.white.opacity(0.14))
+                .clipShape(Capsule())
+        }
+    }
+
+    private var palla: some View {
+        let mostrato = partita.numeroInRotazione ?? partita.corrente
+        return ZStack {
+            Circle()
+                .fill(Color.white)
+                .overlay(Circle().stroke(rosso, lineWidth: 6))
+                .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
+            Text(mostrato.map(String.init) ?? "?")
+                .font(.system(size: 62, weight: .heavy, design: .rounded))
+                .foregroundColor(rosso)
+        }
+        .frame(width: 148, height: 148)
+        .scaleEffect(partita.inEstrazione ? 1.05 : 1.0)
+        .animation(.spring(response: 0.25, dampingFraction: 0.6),
+                   value: partita.inEstrazione)
+    }
+
+    private var didascalia: some View {
+        Group {
+            if partita.inEstrazione {
+                Text("…")
+            } else if let corrente = partita.corrente {
+                Text("\(corrente) · \(smorfia[corrente] ?? "")")
+            } else {
+                Text("Premi ESTRAI NUMERO")
+            }
+        }
+        .font(.system(size: 19, weight: .semibold, design: .rounded))
+        .italic()
+        .foregroundColor(giallo)
+        .frame(height: 24)
+    }
+
+    private var pulsanteEstrai: some View {
+        Button {
+            partita.estrai(voceAttiva: voceAttiva,
+                           annunciaSmorfia: annunciaSmorfia)
+        } label: {
+            Text(partita.finita ? "PARTITA FINITA" : "ESTRAI NUMERO")
+                .font(.system(size: 21, weight: .heavy, design: .rounded))
+                .foregroundColor(.black)
+                .frame(maxWidth: .infinity)
+                .frame(height: 54)
+                .background(giallo)
+                .cornerRadius(14)
+        }
+        .disabled(partita.inEstrazione || partita.finita)
+        .opacity(partita.inEstrazione || partita.finita ? 0.55 : 1.0)
+    }
+
+    private var pulsantiSecondari: some View {
+        HStack(spacing: 8) {
+            pulsanteSecondario(titolo: "Ripeti", icona: "speaker.wave.2.fill",
+                               disabilitato: partita.corrente == nil) {
+                partita.ripeti(annunciaSmorfia: annunciaSmorfia)
+            }
+            pulsanteSecondario(titolo: "Annulla", icona: "arrow.uturn.backward",
+                               disabilitato: partita.estratti.isEmpty || partita.inEstrazione) {
+                partita.annullaUltimo()
+            }
+            pulsanteSecondario(titolo: "Nuova", icona: "arrow.counterclockwise",
+                               disabilitato: partita.estratti.isEmpty || partita.inEstrazione) {
+                mostraConfermaNuova = true
+            }
+        }
+    }
+
+    private func pulsanteSecondario(titolo: String, icona: String,
+                                    disabilitato: Bool,
+                                    azione: @escaping () -> Void) -> some View {
+        Button(action: azione) {
+            HStack(spacing: 5) {
+                Image(systemName: icona)
+                Text(titolo)
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundColor(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 42)
+            .background(Color.white.opacity(0.14))
+            .cornerRadius(12)
+        }
+        .disabled(disabilitato)
+        .opacity(disabilitato ? 0.35 : 1.0)
+    }
+
+    private var interruttori: some View {
+        HStack(spacing: 20) {
+            Toggle("Voce", isOn: $voceAttiva)
+            Toggle("Smorfia", isOn: $annunciaSmorfia)
+        }
+        .font(.system(size: 16, weight: .medium))
+        .foregroundColor(.white)
+        .tint(giallo)
+    }
+
+    private var ultimiEstratti: some View {
+        HStack(spacing: 8) {
+            Text("Ultimi:")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(.white.opacity(0.75))
+            if partita.estratti.isEmpty {
+                Text("nessun numero estratto")
+                    .font(.system(size: 14))
+                    .foregroundColor(.white.opacity(0.55))
+                Spacer()
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(Array(partita.estratti.suffix(12).reversed()),
+                                id: \.self) { numero in
+                            Text("\(numero)")
+                                .font(.system(size: 14, weight: .bold, design: .rounded))
+                                .foregroundColor(numero == partita.corrente ? .white : .black)
+                                .frame(width: 34, height: 26)
+                                .background(numero == partita.corrente ? rosso : giallo)
+                                .cornerRadius(8)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(height: 28)
+    }
+
+    private var tabellone: some View {
+        GeometryReader { geo in
+            let spaziatura: CGFloat = 4
+            let altezzaCella = (geo.size.height - spaziatura * 8) / 9
+            let colonne = Array(repeating: GridItem(.flexible(), spacing: spaziatura),
+                                count: 10)
+            LazyVGrid(columns: colonne, spacing: spaziatura) {
+                ForEach(1...90, id: \.self) { numero in
+                    cella(numero: numero, altezza: altezzaCella)
+                }
+            }
+        }
+    }
+
+    private func cella(numero: Int, altezza: CGFloat) -> some View {
+        let estratto = partita.estratti.contains(numero)
+        let ultimo = numero == partita.corrente
+        return Text("\(numero)")
+            .font(.system(size: 15, weight: .bold, design: .rounded))
+            .foregroundColor(ultimo ? .white : (estratto ? .black : .white.opacity(0.55)))
+            .frame(maxWidth: .infinity)
+            .frame(height: altezza)
+            .background(ultimo ? rosso : (estratto ? giallo : Color.white.opacity(0.09)))
+            .cornerRadius(7)
+    }
+}
