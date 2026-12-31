@@ -16,23 +16,7 @@ jobs:
     steps:
       - name: Download source
         uses: actions/checkout@v4
-      - name: Fix app icon
-        run: |
-          ICON_DIR="Sources/Assets.xcassets/AppIcon.appiconset"
-          file "$ICON_DIR/AppIcon1024.png"
-          sips -g format -g pixelWidth -g pixelHeight -g hasAlpha "$ICON_DIR/AppIcon1024.png"
-          sips -s format jpeg "$ICON_DIR/AppIcon1024.png" --out /tmp/AppIcon.jpg
-          sips -s format png /tmp/AppIcon.jpg --out "$ICON_DIR/AppIcon1024.png"
-          sips -z 1024 1024 "$ICON_DIR/AppIcon1024.png"
-          for spec in "40 icon20@2x.png" "60 icon20@3x.png" "58 icon29@2x.png" "87 icon29@3x.png" "80 icon40@2x.png" "120 icon40@3x.png" "120 icon60@2x.png" "180 icon60@3x.png"; do
-            set -- $spec
-            sips -z "$1" "$1" "$ICON_DIR/AppIcon1024.png" --out "$ICON_DIR/$2"
-          done
-          cat > "$ICON_DIR/Contents.json" <<'JSON'
-          {"images":[{"filename":"icon20@2x.png","idiom":"iphone","scale":"2x","size":"20x20"},{"filename":"icon20@3x.png","idiom":"iphone","scale":"3x","size":"20x20"},{"filename":"icon29@2x.png","idiom":"iphone","scale":"2x","size":"29x29"},{"filename":"icon29@3x.png","idiom":"iphone","scale":"3x","size":"29x29"},{"filename":"icon40@2x.png","idiom":"iphone","scale":"2x","size":"40x40"},{"filename":"icon40@3x.png","idiom":"iphone","scale":"3x","size":"40x40"},{"filename":"icon60@2x.png","idiom":"iphone","scale":"2x","size":"60x60"},{"filename":"icon60@3x.png","idiom":"iphone","scale":"3x","size":"60x60"},{"filename":"AppIcon1024.png","idiom":"ios-marketing","scale":"1x","size":"1024x1024"}],"info":{"author":"xcode","version":1}}
-          JSON
-          ls -l "$ICON_DIR"
-
+      
       - name: Show Xcode version
         run: xcodebuild -version
 
