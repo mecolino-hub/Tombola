@@ -78,19 +78,42 @@ final class Partita: ObservableObject {
         }
     }
 
-    func aggiungiGiocatore(nome: String, quanteCartelle: Int) {
-        let cartelle = (0..<max(1, quanteCartelle)).map { _ in
-            Cartella.genera(nome: nome)
+    func aggiungiGiocatore(nome: String, quanteCartelle: Int,
+                           senzaDoppioni: Bool) {
+        let cartelle: [Cartella]
+        if senzaDoppioni {
+            cartelle = Array(Cartella.serie(nome: nome)
+                .prefix(max(1, quanteCartelle)))
+        } else {
+            cartelle = (0..<max(1, quanteCartelle)).map { _ in
+                Cartella.genera(nome: nome)
+            }
         }
-        giocatori.append(Giocatore(nome: nome, cartelle: cartelle))
+        giocatori.append(Giocatore(nome: nome, cartelle: cartelle,
+                                   senzaDoppioni: senzaDoppioni))
+        salvaGiocatori()
+    }
+
+    func impostaSenzaDoppioni(id: UUID, valore: Bool) {
+        guard let indice = giocatori.firstIndex(where: { $0.id == id })
+        else { return }
+        giocatori[indice].senzaDoppioni = valore
         salvaGiocatori()
     }
 
     func aggiungiCartella(a giocatoreID: UUID) {
         guard let indice = giocatori.firstIndex(where: { $0.id == giocatoreID })
         else { return }
-        giocatori[indice].cartelle.append(
-            Cartella.genera(nome: giocatori[indice].nome))
+        if giocatori[indice].senzaDoppioni ?? true {
+            let giaPresenti = Set(giocatori[indice].cartelle
+                .flatMap { $0.celle }.filter { $0 != 0 })
+            giocatori[indice].cartelle.append(
+                Cartella.genera(nome: giocatori[indice].nome,
+                                evitando: giaPresenti))
+        } else {
+            giocatori[indice].cartelle.append(
+                Cartella.genera(nome: giocatori[indice].nome))
+        }
         salvaGiocatori()
     }
 
@@ -214,14 +237,43 @@ struct Cartella: Identifiable, Codable {
     var nome: String
     var celle: [Int]
 
-    static func genera(nome: String) -> Cartella {
-        var conteggi = Array(repeating: 1, count: 9)
-        var extra = 6
+    static func genera(nome: String, evitando: Set<Int> = []) -> Cartella {
+        var disponibili: [[Int]] = (0..<9).map { colonna in
+            let intervallo: ClosedRange<Int>
+            switch colonna {
+            case 0: intervallo = 1...9
+            case 8: intervallo = 80...90
+            default: intervallo = (colonna * 10)...(colonna * 10 + 9)
+            }
+            return Array(intervallo).filter { !evitando.contains($0) }
+        }
+        var conteggi = disponibili.map { min(1, $0.count) }
+        var extra = 15 - conteggi.reduce(0, +)
         while extra > 0 {
-            let colonna = Int.random(in: 0..<9)
-            if conteggi[colonna] < 3 {
-                conteggi[colonna] += 1
-                extra -= 1
+            let candidate = (0..<9).filter {
+                conteggi[$0] < min(3, disponibili[$0].count)
+            }
+            if candidate.isEmpty { break }
+            conteggi[candidate.randomElement()!] += 1
+            extra -= 1
+        }
+        if extra > 0 {
+            // Numeri liberi insufficienti: si riparte da capo
+            disponibili = (0..<9).map { colonna in
+                switch colonna {
+                case 0: return Array(1...9)
+                case 8: return Array(80...90)
+                default: return Array((colonna * 10)...(colonna * 10 + 9))
+                }
+            }
+            conteggi = Array(repeating: 1, count: 9)
+            extra = 6
+            while extra > 0 {
+                let colonna = Int.random(in: 0..<9)
+                if conteggi[colonna] < 3 {
+                    conteggi[colonna] += 1
+                    extra -= 1
+                }
             }
         }
         func combinazioni(_ elementi: [Int], _ k: Int) -> [[Int]] {
@@ -258,19 +310,46 @@ struct Cartella: Identifiable, Codable {
             ?? Array(repeating: [0], count: 9)
         var celle = Array(repeating: 0, count: 27)
         for colonna in 0..<9 {
-            let intervallo: ClosedRange<Int>
-            switch colonna {
-            case 0: intervallo = 1...9
-            case 8: intervallo = 80...90
-            default: intervallo = (colonna * 10)...(colonna * 10 + 9)
-            }
-            let numeri = Array(intervallo).shuffled()
+            let numeri = disponibili[colonna].shuffled()
                 .prefix(conteggi[colonna]).sorted()
             for (indice, riga) in righe[colonna].sorted().enumerated() {
                 celle[riga * 9 + colonna] = numeri[indice]
             }
         }
         return Cartella(nome: nome, celle: celle)
+    }
+
+    // Serie completa: 6 cartelle con tutti i 90 numeri, senza doppioni
+    static func serie(nome: String) -> [Cartella] {
+        let schemi = [
+            "111110000001100111110111000",
+            "010111001101100101100100111",
+            "110111000100011101011001110",
+            "101010110010101101011011010",
+            "011011001011100011101000111",
+            "010101011100011110001010111"
+        ].shuffled()
+        var numeriPerColonna: [[Int]] = (0..<9).map { colonna in
+            switch colonna {
+            case 0: return Array(1...9).shuffled()
+            case 8: return Array(80...90).shuffled()
+            default: return Array((colonna * 10)...(colonna * 10 + 9)).shuffled()
+            }
+        }
+        return schemi.map { schema in
+            let segni = Array(schema)
+            var celle = Array(repeating: 0, count: 27)
+            for colonna in 0..<9 {
+                let righe = (0..<3).filter { segni[$0 * 9 + colonna] == "1" }
+                let numeri = Array(numeriPerColonna[colonna].prefix(righe.count))
+                    .sorted()
+                numeriPerColonna[colonna].removeFirst(righe.count)
+                for (indice, riga) in righe.enumerated() {
+                    celle[riga * 9 + colonna] = numeri[indice]
+                }
+            }
+            return Cartella(nome: nome, celle: celle)
+        }
     }
 
     func conteggiRighe(estratti: [Int]) -> [Int] {
@@ -302,6 +381,7 @@ struct Giocatore: Identifiable, Codable {
     var id = UUID()
     var nome: String
     var cartelle: [Cartella]
+    var senzaDoppioni: Bool?
 }
 
 // MARK: - Temi
@@ -794,6 +874,7 @@ struct VistaCartelle: View {
     @State private var mostraAggiungi = false
     @State private var nomeNuovo = ""
     @State private var quanteNuove = 1
+    @State private var senzaDoppioniNuovo = true
     @State private var daCondividere: ElementoCondivisione?
 
     private var totaleCartelle: Int {
@@ -817,6 +898,11 @@ struct VistaCartelle: View {
                     List {
                         ForEach(partita.giocatori) { giocatore in
                             Section {
+                                Toggle("Senza doppioni", isOn: Binding(
+                                    get: { giocatore.senzaDoppioni ?? true },
+                                    set: { partita.impostaSenzaDoppioni(
+                                        id: giocatore.id, valore: $0) }))
+                                    .font(.subheadline)
                                 ForEach(Array(giocatore.cartelle.enumerated()),
                                         id: \.element.id) { indice, cartella in
                                     VStack(alignment: .leading, spacing: 8) {
@@ -890,6 +976,7 @@ struct VistaCartelle: View {
                     Button {
                         nomeNuovo = ""
                         quanteNuove = 1
+                        senzaDoppioniNuovo = true
                         mostraAggiungi = true
                     } label: {
                         Image(systemName: "person.badge.plus")
@@ -903,6 +990,8 @@ struct VistaCartelle: View {
                         Stepper(value: $quanteNuove, in: 1...6) {
                             Text("Cartelle: \(quanteNuove)")
                         }
+                        Toggle("Senza doppioni tra le sue cartelle",
+                               isOn: $senzaDoppioniNuovo)
                     }
                     .navigationTitle("Nuovo giocatore")
                     .toolbar {
@@ -917,7 +1006,8 @@ struct VistaCartelle: View {
                                     nome: nome.isEmpty
                                         ? "Giocatore \(partita.giocatori.count + 1)"
                                         : nome,
-                                    quanteCartelle: quanteNuove)
+                                    quanteCartelle: quanteNuove,
+                                    senzaDoppioni: senzaDoppioniNuovo)
                                 onAggiungi()
                                 mostraAggiungi = false
                             }
