@@ -1080,15 +1080,19 @@ struct VistaCartelle: View {
     private func cella(_ numero: Int) -> some View {
         let segnato = numero != 0 && partita.estratti.contains(numero)
         let ultimo = numero != 0 && numero == partita.corrente
+        // Colori fissi: la lista è bianca, quelli del tema non si vedrebbero
         return Text(numero == 0 ? "" : "\(numero)")
             .font(.system(size: 15, weight: .bold, design: .rounded))
-            .foregroundColor(ultimo ? tema.evidenziaTesto
-                             : (segnato ? tema.estrattoTesto : tema.testo))
+            .foregroundColor(ultimo ? .white
+                             : (segnato ? .black : .primary))
             .frame(maxWidth: .infinity)
             .frame(height: 36)
-            .background(ultimo ? tema.evidenzia
-                        : (segnato ? tema.estratto : tema.superficie))
+            .background(ultimo ? Color(red: 0.78, green: 0.12, blue: 0.12)
+                        : (segnato ? Color(red: 1.0, green: 0.77, blue: 0.0)
+                           : Color(.systemGray6)))
             .cornerRadius(6)
+            .overlay(RoundedRectangle(cornerRadius: 6)
+                .stroke(Color.gray.opacity(0.25), lineWidth: 1))
     }
 
     private func testoCondivisione(_ giocatore: Giocatore) -> String {
