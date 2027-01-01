@@ -3,15 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cartella Tombola</title>
+<title>Cartelle Tombola</title>
 <style>
   body { margin:0; font-family:-apple-system, system-ui, sans-serif;
          background:linear-gradient(#0a3d2c,#05241a); color:#fff;
          min-height:100vh; padding:20px 14px; box-sizing:border-box; }
   h1 { text-align:center; color:#ffc400; letter-spacing:3px; margin:6px 0 2px; }
-  #nome { text-align:center; font-size:20px; margin-bottom:16px; }
-  #premio { text-align:center; font-size:24px; font-weight:800;
-            color:#ffc400; min-height:32px; margin-bottom:12px; }
+  #nome { text-align:center; font-size:20px; margin-bottom:8px; }
+  h2 { text-align:center; margin:22px 0 2px; font-size:19px; }
+  .premio { text-align:center; font-size:23px; font-weight:800;
+            color:#ffc400; min-height:30px; margin-bottom:10px; }
   .griglia { display:grid; grid-template-columns:repeat(9,1fr); gap:4px;
              max-width:560px; margin:0 auto; }
   .cella { aspect-ratio:0.82; display:flex; align-items:center;
@@ -22,7 +23,7 @@
   .cella.vuota { background:rgba(255,255,255,.04); }
   .cella.segnata { background:#ffc400; color:#000; }
   p { text-align:center; color:rgba(255,255,255,.8); }
-  button { display:block; margin:22px auto 0; padding:12px 22px;
+  button { display:block; margin:26px auto 0; padding:12px 22px;
            font-size:16px; font-weight:700; border:0; border-radius:12px;
            background:rgba(255,255,255,.16); color:#fff; }
 </style>
@@ -30,49 +31,71 @@
 <body>
 <h1>TOMBOLA</h1>
 <div id="nome"></div>
-<div id="premio"></div>
-<div class="griglia" id="griglia"></div>
+<div id="cartelle"></div>
 <p>Tocca un numero quando esce. Ritoccalo se hai sbagliato.</p>
 <button id="azzera">Azzera i segni</button>
 <script>
   const parametri = new URLSearchParams(location.search);
-  const celle = (parametri.get('c') || '').split(',').map(Number);
+  const grezzo = parametri.get('c') || '';
+  const cartelle = grezzo.split(';').filter(Boolean)
+    .map(parte => parte.split(',').map(Number));
   const nome = parametri.get('n') || 'Giocatore';
-  document.getElementById('nome').textContent = 'Cartella di ' + nome;
-  const chiave = 'tombola-' + parametri.get('c');
-  let segnati = new Set(JSON.parse(localStorage.getItem(chiave) || '[]'));
-  const griglia = document.getElementById('griglia');
+  document.getElementById('nome').textContent =
+    (cartelle.length === 1 ? 'Cartella di ' : 'Cartelle di ') + nome;
+  const chiave = 'tombola-' + grezzo;
+  let salvati = JSON.parse(localStorage.getItem(chiave) || '{}');
+  if (Array.isArray(salvati)) salvati = {0: salvati};
+  const segnati = cartelle.map((_, i) => new Set(salvati[i] || []));
+  const contenitore = document.getElementById('cartelle');
   const etichette = {2:'Ambo!', 3:'Terno!', 4:'Quaterna!', 5:'Cinquina!'};
-  function premi() {
+
+  function premio(celle, segni) {
     const conteggi = [0,0,0];
     celle.forEach((numero, i) => {
-      if (numero && segnati.has(numero)) conteggi[Math.floor(i/9)]++;
+      if (numero && segni.has(numero)) conteggi[Math.floor(i/9)]++;
     });
-    const totale = conteggi.reduce((a,b) => a+b, 0);
-    if (totale === 15) return 'TOMBOLA!';
+    if (conteggi.reduce((a,b) => a+b, 0) === 15) return 'TOMBOLA!';
     return conteggi.filter(c => etichette[c]).map(c => etichette[c]).join(' ');
   }
+  function salva() {
+    const dati = {};
+    segnati.forEach((segni, i) => dati[i] = [...segni]);
+    localStorage.setItem(chiave, JSON.stringify(dati));
+  }
   function disegna() {
-    griglia.innerHTML = '';
-    celle.forEach(numero => {
-      const div = document.createElement('div');
-      div.className = 'cella' + (numero ? '' : ' vuota')
-        + (segnati.has(numero) ? ' segnata' : '');
-      div.textContent = numero || '';
-      if (numero) div.onclick = () => {
-        if (segnati.has(numero)) segnati.delete(numero);
-        else segnati.add(numero);
-        localStorage.setItem(chiave, JSON.stringify([...segnati]));
-        if (navigator.vibrate) navigator.vibrate(30);
-        disegna();
-      };
-      griglia.appendChild(div);
+    contenitore.innerHTML = '';
+    cartelle.forEach((celle, indice) => {
+      if (cartelle.length > 1) {
+        const titolo = document.createElement('h2');
+        titolo.textContent = 'Cartella ' + (indice + 1);
+        contenitore.appendChild(titolo);
+      }
+      const divPremio = document.createElement('div');
+      divPremio.className = 'premio';
+      divPremio.textContent = premio(celle, segnati[indice]);
+      contenitore.appendChild(divPremio);
+      const griglia = document.createElement('div');
+      griglia.className = 'griglia';
+      celle.forEach(numero => {
+        const div = document.createElement('div');
+        div.className = 'cella' + (numero ? '' : ' vuota')
+          + (segnati[indice].has(numero) ? ' segnata' : '');
+        div.textContent = numero || '';
+        if (numero) div.onclick = () => {
+          if (segnati[indice].has(numero)) segnati[indice].delete(numero);
+          else segnati[indice].add(numero);
+          salva();
+          if (navigator.vibrate) navigator.vibrate(30);
+          disegna();
+        };
+        griglia.appendChild(div);
+      });
+      contenitore.appendChild(griglia);
     });
-    document.getElementById('premio').textContent = premi();
   }
   document.getElementById('azzera').onclick = () => {
     if (confirm('Azzerare tutti i segni?')) {
-      segnati.clear();
+      segnati.forEach(segni => segni.clear());
       localStorage.removeItem(chiave);
       disegna();
     }
