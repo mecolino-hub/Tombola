@@ -1093,6 +1093,80 @@ struct ContentView: View {
     }
 
     private var tabellone: some View {
+        Group {
+            if cartelloneInGioco {
+                tabelloneDiviso
+            } else {
+                tabelloneClassico
+            }
+        }
+    }
+
+    // Tabellone diviso nelle 6 cartelle del cartellone, bordi spessi
+    private var tabelloneDiviso: some View {
+        GeometryReader { geo in
+            let cartelle = Cartella.serieCartellone()
+            let altezzaBlocco = (geo.size.height - 12) / 3
+            VStack(spacing: 6) {
+                ForEach(0..<3, id: \.self) { rigaBlocco in
+                    HStack(spacing: 6) {
+                        ForEach(0..<2, id: \.self) { colonnaBlocco in
+                            bloccoCartella(
+                                cartelle[rigaBlocco * 2 + colonnaBlocco],
+                                altezza: altezzaBlocco)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func bloccoCartella(_ cartella: Cartella,
+                                altezza: CGFloat) -> some View {
+        let premi = cartella.premi(estratti: partita.estratti)
+        let completa = premi.contains("Tombola")
+        let altezzaCella = (altezza - 8 - 4) / 3
+        return VStack(spacing: 2) {
+            ForEach(0..<3, id: \.self) { riga in
+                HStack(spacing: 2) {
+                    ForEach(0..<9, id: \.self) { colonna in
+                        cellaCartellone(
+                            numero: cartella.celle[riga * 9 + colonna],
+                            altezza: altezzaCella)
+                    }
+                }
+            }
+        }
+        .padding(4)
+        .frame(maxWidth: .infinity)
+        .frame(height: altezza)
+        .background(completa ? tema.accento.opacity(0.35)
+                    : tema.superficie.opacity(0.5))
+        .cornerRadius(10)
+        .overlay(RoundedRectangle(cornerRadius: 10)
+            .stroke(completa ? tema.accento
+                    : (premi.isEmpty ? tema.testo.opacity(0.55)
+                       : tema.evidenzia),
+                    lineWidth: completa ? 5 : 3))
+    }
+
+    private func cellaCartellone(numero: Int, altezza: CGFloat) -> some View {
+        let estratto = numero != 0 && partita.estratti.contains(numero)
+        let ultimo = numero != 0 && numero == partita.corrente
+        return Text(numero == 0 ? "" : "\(numero)")
+            .font(.system(size: 11, weight: .bold, design: .rounded))
+            .foregroundColor(ultimo ? tema.evidenziaTesto
+                             : (estratto ? tema.estrattoTesto
+                                : tema.cellaTesto))
+            .frame(maxWidth: .infinity)
+            .frame(height: altezza)
+            .background(numero == 0 ? tema.cella.opacity(0.35)
+                        : (ultimo ? tema.evidenzia
+                           : (estratto ? tema.estratto : tema.cella)))
+            .cornerRadius(4)
+    }
+
+    private var tabelloneClassico: some View {
         GeometryReader { geo in
             let spaziatura: CGFloat = 4
             let altezzaCella = (geo.size.height - spaziatura * 8) / 9
