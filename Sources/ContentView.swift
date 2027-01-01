@@ -39,7 +39,7 @@ final class Partita: ObservableObject {
     @Published var numeroInRotazione: Int?
     @Published var inEstrazione = false
     @Published var automaticaAttiva = false
-    @Published var cartelle: [Cartella] = []
+    @Published var giocatori: [Giocatore] = []
     var intervalloSecondi = 5
     private var compitoAutomatico: Task<Void, Never>?
     private var vocePerAutomatica = true
@@ -55,31 +55,55 @@ final class Partita: ObservableObject {
         if let salvati = UserDefaults.standard.string(forKey: chiaveSalvataggio) {
             estratti = salvati.split(separator: ",").compactMap { Int($0) }
         }
-        if let dati = UserDefaults.standard.data(forKey: "cartelleSalvate"),
-           let salvate = try? JSONDecoder().decode([Cartella].self, from: dati) {
-            cartelle = salvate
+        if let dati = UserDefaults.standard.data(forKey: "giocatoriSalvati"),
+           let salvati = try? JSONDecoder().decode([Giocatore].self, from: dati) {
+            giocatori = salvati
+        } else if let dati = UserDefaults.standard.data(forKey: "cartelleSalvate"),
+                  let salvate = try? JSONDecoder().decode([Cartella].self, from: dati) {
+            // Vecchie cartelle singole: raggruppate per nome
+            for cartella in salvate {
+                if let indice = giocatori.firstIndex(where: { $0.nome == cartella.nome }) {
+                    giocatori[indice].cartelle.append(cartella)
+                } else {
+                    giocatori.append(Giocatore(nome: cartella.nome,
+                                               cartelle: [cartella]))
+                }
+            }
         }
     }
 
-    private func salvaCartelle() {
-        if let dati = try? JSONEncoder().encode(cartelle) {
-            UserDefaults.standard.set(dati, forKey: "cartelleSalvate")
+    private func salvaGiocatori() {
+        if let dati = try? JSONEncoder().encode(giocatori) {
+            UserDefaults.standard.set(dati, forKey: "giocatoriSalvati")
         }
     }
 
-    func aggiungiCartella(nome: String) {
-        cartelle.append(Cartella.genera(nome: nome))
-        salvaCartelle()
+    func aggiungiGiocatore(nome: String, quanteCartelle: Int) {
+        let cartelle = (0..<max(1, quanteCartelle)).map { _ in
+            Cartella.genera(nome: nome)
+        }
+        giocatori.append(Giocatore(nome: nome, cartelle: cartelle))
+        salvaGiocatori()
     }
 
-    func eliminaCartelle(atOffsets offsets: IndexSet) {
-        cartelle.remove(atOffsets: offsets)
-        salvaCartelle()
+    func aggiungiCartella(a giocatoreID: UUID) {
+        guard let indice = giocatori.firstIndex(where: { $0.id == giocatoreID })
+        else { return }
+        giocatori[indice].cartelle.append(
+            Cartella.genera(nome: giocatori[indice].nome))
+        salvaGiocatori()
     }
 
-    func eliminaCartella(id: UUID) {
-        cartelle.removeAll { $0.id == id }
-        salvaCartelle()
+    func rimuoviCartella(giocatoreID: UUID, cartellaID: UUID) {
+        guard let indice = giocatori.firstIndex(where: { $0.id == giocatoreID })
+        else { return }
+        giocatori[indice].cartelle.removeAll { $0.id == cartellaID }
+        salvaGiocatori()
+    }
+
+    func eliminaGiocatore(id: UUID) {
+        giocatori.removeAll { $0.id == id }
+        salvaGiocatori()
     }
 
     private func salva() {
@@ -274,6 +298,12 @@ struct Cartella: Identifiable, Codable {
 }
 
 
+struct Giocatore: Identifiable, Codable {
+    var id = UUID()
+    var nome: String
+    var cartelle: [Cartella]
+}
+
 // MARK: - Temi
 
 struct TemaTombola: Identifiable {
@@ -467,10 +497,12 @@ struct ContentView: View {
 
     private func premiAttuali() -> [String: String] {
         var risultato: [String: String] = [:]
-        for cartella in partita.cartelle {
-            for premio in cartella.premi(estratti: partita.estratti) {
-                risultato["\(cartella.id)-\(premio)"] =
-                    "\(premio)! \(cartella.nome)"
+        for giocatore in partita.giocatori {
+            for cartella in giocatore.cartelle {
+                for premio in cartella.premi(estratti: partita.estratti) {
+                    risultato["\(cartella.id)-\(premio)"] =
+                        "\(premio)! \(giocatore.nome)"
+                }
             }
         }
         return risultato
@@ -761,16 +793,21 @@ struct VistaCartelle: View {
     @Environment(\.dismiss) private var chiudi
     @State private var mostraAggiungi = false
     @State private var nomeNuovo = ""
+    @State private var quanteNuove = 1
     @State private var daCondividere: ElementoCondivisione?
+
+    private var totaleCartelle: Int {
+        partita.giocatori.reduce(0) { $0 + $1.cartelle.count }
+    }
 
     var body: some View {
         NavigationView {
             Group {
-                if partita.cartelle.isEmpty {
+                if partita.giocatori.isEmpty {
                     VStack(spacing: 12) {
-                        Image(systemName: "rectangle.grid.3x2")
+                        Image(systemName: "person.2")
                             .font(.system(size: 44))
-                        Text("Nessuna cartella")
+                        Text("Nessun giocatore")
                             .font(.headline)
                         Text("Tocca + per aggiungere il primo giocatore.")
                             .font(.subheadline)
@@ -778,46 +815,73 @@ struct VistaCartelle: View {
                     }
                 } else {
                     List {
-                        ForEach(partita.cartelle) { cartella in
-                            VStack(alignment: .leading, spacing: 8) {
+                        ForEach(partita.giocatori) { giocatore in
+                            Section {
+                                ForEach(Array(giocatore.cartelle.enumerated()),
+                                        id: \.element.id) { indice, cartella in
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        HStack {
+                                            Text("Cartella \(indice + 1)")
+                                                .font(.subheadline.bold())
+                                            Spacer()
+                                            ForEach(cartella.premi(
+                                                estratti: partita.estratti),
+                                                    id: \.self) { premio in
+                                                Text(premio)
+                                                    .font(.caption.bold())
+                                                    .padding(.horizontal, 8)
+                                                    .padding(.vertical, 3)
+                                                    .background(tema.accento)
+                                                    .foregroundColor(tema.accentoTesto)
+                                                    .clipShape(Capsule())
+                                            }
+                                            Button(role: .destructive) {
+                                                partita.rimuoviCartella(
+                                                    giocatoreID: giocatore.id,
+                                                    cartellaID: cartella.id)
+                                            } label: {
+                                                Image(systemName: "trash")
+                                            }
+                                            .buttonStyle(.borderless)
+                                        }
+                                        griglia(cartella)
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                            } header: {
                                 HStack {
-                                    Text(cartella.nome)
+                                    Text("\(giocatore.nome) · \(giocatore.cartelle.count) \(giocatore.cartelle.count == 1 ? "cartella" : "cartelle")")
                                         .font(.headline)
+                                        .foregroundColor(.primary)
+                                        .textCase(nil)
                                     Spacer()
-                                    ForEach(cartella.premi(
-                                        estratti: partita.estratti),
-                                            id: \.self) { premio in
-                                        Text(premio)
-                                            .font(.caption.bold())
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 3)
-                                            .background(tema.accento)
-                                            .foregroundColor(tema.accentoTesto)
-                                            .clipShape(Capsule())
+                                    Button {
+                                        partita.aggiungiCartella(a: giocatore.id)
+                                        onAggiungi()
+                                    } label: {
+                                        Image(systemName: "plus.circle.fill")
+                                            .font(.system(size: 20))
                                     }
                                     Button {
                                         daCondividere = ElementoCondivisione(
-                                            testo: testoCondivisione(cartella))
+                                            testo: testoCondivisione(giocatore))
                                     } label: {
                                         Image(systemName: "square.and.arrow.up")
+                                            .font(.system(size: 18))
                                     }
-                                    .buttonStyle(.borderless)
                                     Button(role: .destructive) {
-                                        partita.eliminaCartella(id: cartella.id)
+                                        partita.eliminaGiocatore(id: giocatore.id)
                                     } label: {
-                                        Image(systemName: "trash")
+                                        Image(systemName: "person.crop.circle.badge.minus")
+                                            .font(.system(size: 18))
                                     }
-                                    .buttonStyle(.borderless)
                                 }
-                                griglia(cartella)
                             }
-                            .padding(.vertical, 4)
                         }
-                        .onDelete { partita.eliminaCartelle(atOffsets: $0) }
                     }
                 }
             }
-            .navigationTitle("Cartelle (\(partita.cartelle.count))")
+            .navigationTitle("Giocatori (\(partita.giocatori.count))")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Chiudi") { chiudi() }
@@ -825,26 +889,41 @@ struct VistaCartelle: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         nomeNuovo = ""
+                        quanteNuove = 1
                         mostraAggiungi = true
                     } label: {
-                        Image(systemName: "plus")
+                        Image(systemName: "person.badge.plus")
                     }
                 }
             }
-            .alert("Nuovo giocatore", isPresented: $mostraAggiungi) {
-                TextField("Nome", text: $nomeNuovo)
-                Button("Annulla", role: .cancel) { }
-                Button("Aggiungi") {
-                    let nome = nomeNuovo.trimmingCharacters(
-                        in: .whitespaces)
-                    partita.aggiungiCartella(
-                        nome: nome.isEmpty
-                            ? "Giocatore \(partita.cartelle.count + 1)"
-                            : nome)
-                    onAggiungi()
+            .sheet(isPresented: $mostraAggiungi) {
+                NavigationView {
+                    Form {
+                        TextField("Nome del giocatore", text: $nomeNuovo)
+                        Stepper(value: $quanteNuove, in: 1...6) {
+                            Text("Cartelle: \(quanteNuove)")
+                        }
+                    }
+                    .navigationTitle("Nuovo giocatore")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Annulla") { mostraAggiungi = false }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Crea") {
+                                let nome = nomeNuovo.trimmingCharacters(
+                                    in: .whitespaces)
+                                partita.aggiungiGiocatore(
+                                    nome: nome.isEmpty
+                                        ? "Giocatore \(partita.giocatori.count + 1)"
+                                        : nome,
+                                    quanteCartelle: quanteNuove)
+                                onAggiungi()
+                                mostraAggiungi = false
+                            }
+                        }
+                    }
                 }
-            } message: {
-                Text("Viene generata una cartella nuova.")
             }
             .sheet(item: $daCondividere) { elemento in
                 CondivisioneView(testo: elemento.testo)
@@ -878,16 +957,20 @@ struct VistaCartelle: View {
             .cornerRadius(6)
     }
 
-    private func testoCondivisione(_ cartella: Cartella) -> String {
-        let numeri = cartella.celle.map(String.init).joined(separator: ",")
+    private func testoCondivisione(_ giocatore: Giocatore) -> String {
+        let numeri = giocatore.cartelle
+            .map { $0.celle.map(String.init).joined(separator: ",") }
+            .joined(separator: ";")
         let consentiti = CharacterSet.alphanumerics
             .union(CharacterSet(charactersIn: "-_."))
-        let nome = cartella.nome.addingPercentEncoding(
+        let nome = giocatore.nome.addingPercentEncoding(
             withAllowedCharacters: consentiti) ?? "Giocatore"
         let link = "https://mecolino-hub.github.io/Tombola/"
             + "?c=\(numeri)&n=\(nome)"
-        return "La tua cartella della Tombola, \(cartella.nome):\n"
-            + "\(link)\nTocca i numeri quando escono."
+        let quante = giocatore.cartelle.count
+        let intro = quante == 1
+            ? "La tua cartella della Tombola, \(giocatore.nome):"
+            : "Le tue \(quante) cartelle della Tombola, \(giocatore.nome):"
+        return "\(intro)\n\(link)\nTocca i numeri quando escono."
     }
 }
-
