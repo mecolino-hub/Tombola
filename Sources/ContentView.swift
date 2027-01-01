@@ -372,32 +372,19 @@ struct Cartella: Identifiable, Codable {
         }
     }
 
-    // Le 6 cartelle del cartellone: serie completa, sempre le stesse
+    // Le 6 cartelle del cartellone: il tabellone classico da 1 a 90
+    // diviso in 6 blocchi, ognuno di 3 righe da 5 numeri
     static func serieCartellone() -> [Cartella] {
-        let schemi = [
-            "111110000001100111110111000",
-            "010111001101100101100100111",
-            "110111000100011101011001110",
-            "101010110010101101011011010",
-            "011011001011100011101000111",
-            "010101011100011110001010111"
-        ]
-        var numeriPerColonna: [[Int]] = (0..<9).map { colonna in
-            switch colonna {
-            case 0: return Array(1...9)
-            case 8: return Array(80...90)
-            default: return Array((colonna * 10)...(colonna * 10 + 9))
-            }
-        }
-        return schemi.enumerated().map { indice, schema in
-            let segni = Array(schema)
+        (0..<6).map { indice in
+            let bloccoRiga = indice / 2
+            let bloccoColonna = indice % 2
             var celle = Array(repeating: 0, count: 27)
-            for colonna in 0..<9 {
-                let righe = (0..<3).filter { segni[$0 * 9 + colonna] == "1" }
-                let numeri = Array(numeriPerColonna[colonna].prefix(righe.count))
-                numeriPerColonna[colonna].removeFirst(righe.count)
-                for (posizione, riga) in righe.enumerated() {
-                    celle[riga * 9 + colonna] = numeri[posizione]
+            for riga in 0..<3 {
+                for posizione in 0..<5 {
+                    let numero = (bloccoRiga * 3 + riga) * 10
+                        + bloccoColonna * 5 + posizione + 1
+                    let colonna = posizione + (bloccoColonna == 0 ? 0 : 4)
+                    celle[riga * 9 + colonna] = numero
                 }
             }
             var cartella = Cartella(nome: "Cartellone", celle: celle)
@@ -1126,13 +1113,15 @@ struct ContentView: View {
         let premi = cartella.premi(estratti: partita.estratti)
         let completa = premi.contains("Tombola")
         let altezzaCella = (altezza - 8 - 4) / 3
+        let righeNumeri = (0..<3).map { riga in
+            cartella.celle[(riga * 9)..<(riga * 9 + 9)].filter { $0 != 0 }
+        }
         return VStack(spacing: 2) {
             ForEach(0..<3, id: \.self) { riga in
                 HStack(spacing: 2) {
-                    ForEach(0..<9, id: \.self) { colonna in
-                        cellaCartellone(
-                            numero: cartella.celle[riga * 9 + colonna],
-                            altezza: altezzaCella)
+                    ForEach(righeNumeri[riga], id: \.self) { numero in
+                        cellaCartellone(numero: numero,
+                                        altezza: altezzaCella)
                     }
                 }
             }
@@ -1154,7 +1143,7 @@ struct ContentView: View {
         let estratto = numero != 0 && partita.estratti.contains(numero)
         let ultimo = numero != 0 && numero == partita.corrente
         return Text(numero == 0 ? "" : "\(numero)")
-            .font(.system(size: 11, weight: .bold, design: .rounded))
+            .font(.system(size: 14, weight: .bold, design: .rounded))
             .foregroundColor(ultimo ? tema.evidenziaTesto
                              : (estratto ? tema.estrattoTesto
                                 : tema.cellaTesto))
