@@ -152,6 +152,123 @@ final class Partita: ObservableObject {
     }
 }
 
+
+// MARK: - Temi
+
+struct TemaTombola: Identifiable {
+    let id: String
+    let nome: String
+    let sfondoAlto: Color
+    let sfondoBasso: Color
+    let accento: Color
+    let accentoTesto: Color
+    let evidenzia: Color
+    let evidenziaTesto: Color
+    let estratto: Color
+    let estrattoTesto: Color
+    let palla: Color
+    let pallaTesto: Color
+    let anello: Color
+    let testo: Color
+    let testoSecondario: Color
+    let superficie: Color
+    let cella: Color
+    let cellaTesto: Color
+
+    static let tutti: [TemaTombola] = [
+        TemaTombola(
+            id: "classica", nome: "Classica",
+            sfondoAlto: Color(red: 0.04, green: 0.24, blue: 0.18),
+            sfondoBasso: Color(red: 0.02, green: 0.14, blue: 0.11),
+            accento: Color(red: 1.0, green: 0.77, blue: 0.0),
+            accentoTesto: .black,
+            evidenzia: Color(red: 0.78, green: 0.12, blue: 0.12),
+            evidenziaTesto: .white,
+            estratto: Color(red: 1.0, green: 0.77, blue: 0.0),
+            estrattoTesto: .black,
+            palla: .white,
+            pallaTesto: Color(red: 0.78, green: 0.12, blue: 0.12),
+            anello: Color(red: 0.78, green: 0.12, blue: 0.12),
+            testo: .white,
+            testoSecondario: Color.white.opacity(0.75),
+            superficie: Color.white.opacity(0.14),
+            cella: Color.white.opacity(0.09),
+            cellaTesto: Color.white.opacity(0.55)),
+        TemaTombola(
+            id: "notteOro", nome: "Notte Oro",
+            sfondoAlto: Color(red: 0.06, green: 0.07, blue: 0.11),
+            sfondoBasso: Color(red: 0.03, green: 0.03, blue: 0.06),
+            accento: Color(red: 0.91, green: 0.77, blue: 0.43),
+            accentoTesto: Color(red: 0.06, green: 0.07, blue: 0.11),
+            evidenzia: .white,
+            evidenziaTesto: Color(red: 0.06, green: 0.07, blue: 0.11),
+            estratto: Color(red: 0.91, green: 0.77, blue: 0.43),
+            estrattoTesto: Color(red: 0.06, green: 0.07, blue: 0.11),
+            palla: Color(red: 0.09, green: 0.10, blue: 0.15),
+            pallaTesto: Color(red: 0.91, green: 0.77, blue: 0.43),
+            anello: Color(red: 0.91, green: 0.77, blue: 0.43),
+            testo: .white,
+            testoSecondario: Color.white.opacity(0.75),
+            superficie: Color.white.opacity(0.12),
+            cella: Color.white.opacity(0.08),
+            cellaTesto: Color.white.opacity(0.55)),
+        TemaTombola(
+            id: "chiara", nome: "Chiara",
+            sfondoAlto: Color(red: 0.98, green: 0.95, blue: 0.89),
+            sfondoBasso: Color(red: 0.95, green: 0.89, blue: 0.78),
+            accento: Color(red: 0.70, green: 0.13, blue: 0.13),
+            accentoTesto: .white,
+            evidenzia: Color(red: 0.70, green: 0.13, blue: 0.13),
+            evidenziaTesto: .white,
+            estratto: Color(red: 1.0, green: 0.77, blue: 0.0),
+            estrattoTesto: .black,
+            palla: .white,
+            pallaTesto: Color(red: 0.70, green: 0.13, blue: 0.13),
+            anello: Color(red: 0.70, green: 0.13, blue: 0.13),
+            testo: Color(red: 0.25, green: 0.20, blue: 0.15),
+            testoSecondario: Color(red: 0.45, green: 0.38, blue: 0.30),
+            superficie: Color.black.opacity(0.08),
+            cella: Color.black.opacity(0.06),
+            cellaTesto: Color(red: 0.50, green: 0.44, blue: 0.36)),
+        TemaTombola(
+            id: "natale", nome: "Natale",
+            sfondoAlto: Color(red: 0.45, green: 0.05, blue: 0.07),
+            sfondoBasso: Color(red: 0.25, green: 0.02, blue: 0.04),
+            accento: Color(red: 1.0, green: 0.84, blue: 0.35),
+            accentoTesto: Color(red: 0.25, green: 0.02, blue: 0.04),
+            evidenzia: Color(red: 0.10, green: 0.45, blue: 0.25),
+            evidenziaTesto: .white,
+            estratto: Color(red: 1.0, green: 0.84, blue: 0.35),
+            estrattoTesto: .black,
+            palla: .white,
+            pallaTesto: Color(red: 0.70, green: 0.08, blue: 0.10),
+            anello: Color(red: 1.0, green: 0.84, blue: 0.35),
+            testo: .white,
+            testoSecondario: Color.white.opacity(0.80),
+            superficie: Color.white.opacity(0.14),
+            cella: Color.white.opacity(0.10),
+            cellaTesto: Color.white.opacity(0.60)),
+        TemaTombola(
+            id: "bluMare", nome: "Blu Mare",
+            sfondoAlto: Color(red: 0.02, green: 0.20, blue: 0.38),
+            sfondoBasso: Color(red: 0.01, green: 0.10, blue: 0.24),
+            accento: Color(red: 0.35, green: 0.80, blue: 1.0),
+            accentoTesto: Color(red: 0.01, green: 0.10, blue: 0.24),
+            evidenzia: Color(red: 1.0, green: 0.55, blue: 0.15),
+            evidenziaTesto: .white,
+            estratto: Color(red: 0.35, green: 0.80, blue: 1.0),
+            estrattoTesto: Color(red: 0.01, green: 0.10, blue: 0.24),
+            palla: .white,
+            pallaTesto: Color(red: 0.02, green: 0.30, blue: 0.60),
+            anello: Color(red: 1.0, green: 0.55, blue: 0.15),
+            testo: .white,
+            testoSecondario: Color.white.opacity(0.80),
+            superficie: Color.white.opacity(0.14),
+            cella: Color.white.opacity(0.10),
+            cellaTesto: Color.white.opacity(0.60))
+    ]
+}
+
 // MARK: - Schermata
 
 struct ContentView: View {
@@ -160,15 +277,16 @@ struct ContentView: View {
     @AppStorage("annunciaSmorfia") private var annunciaSmorfia = false
     @State private var mostraConfermaNuova = false
     @AppStorage("intervalloAutomatica") private var intervalloAutomatica = 5
+    @AppStorage("temaScelto") private var temaScelto = "classica"
 
-    private let giallo = Color(red: 1.0, green: 0.77, blue: 0.0)
-    private let rosso = Color(red: 0.78, green: 0.12, blue: 0.12)
+    private var tema: TemaTombola {
+        TemaTombola.tutti.first { $0.id == temaScelto } ?? TemaTombola.tutti[0]
+    }
 
     var body: some View {
         ZStack {
             LinearGradient(
-                colors: [Color(red: 0.04, green: 0.24, blue: 0.18),
-                         Color(red: 0.02, green: 0.14, blue: 0.11)],
+                colors: [tema.sfondoAlto, tema.sfondoBasso],
                 startPoint: .top, endPoint: .bottom
             )
             .ignoresSafeArea()
@@ -220,14 +338,34 @@ struct ContentView: View {
             Text("TOMBOLA")
                 .font(.system(size: 30, weight: .heavy, design: .rounded))
                 .tracking(4)
-                .foregroundColor(giallo)
+                .foregroundColor(tema.accento)
             Spacer()
+            Menu {
+                ForEach(TemaTombola.tutti) { t in
+                    Button {
+                        temaScelto = t.id
+                    } label: {
+                        if t.id == temaScelto {
+                            Label(t.nome, systemImage: "checkmark")
+                        } else {
+                            Text(t.nome)
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "paintpalette.fill")
+                    .font(.system(size: 17))
+                    .foregroundColor(tema.testo)
+                    .frame(width: 38, height: 32)
+                    .background(tema.superficie)
+                    .clipShape(Capsule())
+            }
             Text("\(partita.estratti.count) / 90")
                 .font(.system(size: 16, weight: .bold, design: .rounded))
-                .foregroundColor(.white)
+                .foregroundColor(tema.testo)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
-                .background(Color.white.opacity(0.14))
+                .background(tema.superficie)
                 .clipShape(Capsule())
         }
     }
@@ -236,12 +374,12 @@ struct ContentView: View {
         let mostrato = partita.numeroInRotazione ?? partita.corrente
         return ZStack {
             Circle()
-                .fill(Color.white)
-                .overlay(Circle().stroke(rosso, lineWidth: 6))
+                .fill(tema.palla)
+                .overlay(Circle().stroke(tema.anello, lineWidth: 6))
                 .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
             Text(mostrato.map(String.init) ?? "?")
                 .font(.system(size: 62, weight: .heavy, design: .rounded))
-                .foregroundColor(rosso)
+                .foregroundColor(tema.pallaTesto)
         }
         .frame(width: 148, height: 148)
         .scaleEffect(partita.inEstrazione ? 1.05 : 1.0)
@@ -261,7 +399,7 @@ struct ContentView: View {
         }
         .font(.system(size: 19, weight: .semibold, design: .rounded))
         .italic()
-        .foregroundColor(giallo)
+        .foregroundColor(tema.accento)
         .frame(height: 24)
     }
 
@@ -272,10 +410,10 @@ struct ContentView: View {
         } label: {
             Text(partita.finita ? "PARTITA FINITA" : "ESTRAI NUMERO")
                 .font(.system(size: 21, weight: .heavy, design: .rounded))
-                .foregroundColor(.black)
+                .foregroundColor(tema.accentoTesto)
                 .frame(maxWidth: .infinity)
                 .frame(height: 54)
-                .background(giallo)
+                .background(tema.accento)
                 .cornerRadius(14)
         }
         .disabled(partita.inEstrazione || partita.finita || partita.automaticaAttiva)
@@ -308,10 +446,10 @@ struct ContentView: View {
                 Text(titolo)
             }
             .font(.system(size: 15, weight: .semibold))
-            .foregroundColor(.white)
+            .foregroundColor(tema.testo)
             .frame(maxWidth: .infinity)
             .frame(height: 42)
-            .background(Color.white.opacity(0.14))
+            .background(tema.superficie)
             .cornerRadius(12)
         }
         .disabled(disabilitato)
@@ -336,10 +474,11 @@ struct ContentView: View {
                          ? "Ferma automatica" : "Estrazione automatica")
                 }
                 .font(.system(size: 15, weight: .bold))
-                .foregroundColor(partita.automaticaAttiva ? .white : .black)
+                .foregroundColor(partita.automaticaAttiva
+                                 ? tema.evidenziaTesto : tema.accentoTesto)
                 .frame(maxWidth: .infinity)
                 .frame(height: 42)
-                .background(partita.automaticaAttiva ? rosso : giallo)
+                .background(partita.automaticaAttiva ? tema.evidenzia : tema.accento)
                 .cornerRadius(12)
             }
             .disabled(partita.finita)
@@ -362,8 +501,8 @@ struct ContentView: View {
                         .frame(width: 34, height: 42)
                 }
             }
-            .foregroundColor(.white)
-            .background(Color.white.opacity(0.14))
+            .foregroundColor(tema.testo)
+            .background(tema.superficie)
             .cornerRadius(12)
         }
     }
@@ -374,19 +513,19 @@ struct ContentView: View {
             Toggle("Smorfia", isOn: $annunciaSmorfia)
         }
         .font(.system(size: 16, weight: .medium))
-        .foregroundColor(.white)
-        .tint(giallo)
+        .foregroundColor(tema.testo)
+        .tint(tema.accento)
     }
 
     private var ultimiEstratti: some View {
         HStack(spacing: 8) {
             Text("Ultimi:")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(.white.opacity(0.75))
+                .foregroundColor(tema.testoSecondario)
             if partita.estratti.isEmpty {
                 Text("nessun numero estratto")
                     .font(.system(size: 14))
-                    .foregroundColor(.white.opacity(0.55))
+                    .foregroundColor(tema.cellaTesto)
                 Spacer()
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -395,9 +534,9 @@ struct ContentView: View {
                                 id: \.self) { numero in
                             Text("\(numero)")
                                 .font(.system(size: 14, weight: .bold, design: .rounded))
-                                .foregroundColor(numero == partita.corrente ? .white : .black)
+                                .foregroundColor(numero == partita.corrente ? tema.evidenziaTesto : tema.estrattoTesto)
                                 .frame(width: 34, height: 26)
-                                .background(numero == partita.corrente ? rosso : giallo)
+                                .background(numero == partita.corrente ? tema.evidenzia : tema.estratto)
                                 .cornerRadius(8)
                         }
                     }
@@ -426,10 +565,10 @@ struct ContentView: View {
         let ultimo = numero == partita.corrente
         return Text("\(numero)")
             .font(.system(size: 15, weight: .bold, design: .rounded))
-            .foregroundColor(ultimo ? .white : (estratto ? .black : .white.opacity(0.55)))
+            .foregroundColor(ultimo ? tema.evidenziaTesto : (estratto ? tema.estrattoTesto : tema.cellaTesto))
             .frame(maxWidth: .infinity)
             .frame(height: altezza)
-            .background(ultimo ? rosso : (estratto ? giallo : Color.white.opacity(0.09)))
+            .background(ultimo ? tema.evidenzia : (estratto ? tema.estratto : tema.cella))
             .cornerRadius(7)
     }
 }
