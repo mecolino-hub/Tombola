@@ -564,7 +564,7 @@ struct ContentView: View {
             partita.intervalloSecondi = intervalloAutomatica
             partita.aggiornaImpostazioni(voceAttiva: voceAttiva,
                                          annunciaSmorfia: annunciaSmorfia)
-            premiAnnunciati = Set(premiAttuali().keys)
+            premiAnnunciati = livelliGiaFatti()
         }
         .onChange(of: partita.estratti) { _ in
             controllaPremi()
@@ -584,7 +584,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $mostraCartelle) {
             VistaCartelle(partita: partita, tema: tema) {
-                premiAnnunciati.formUnion(premiAttuali().keys)
+                premiAnnunciati.formUnion(livelliGiaFatti())
             }
         }
         .alert("Nuova partita?", isPresented: $mostraConfermaNuova) {
@@ -595,12 +595,14 @@ struct ContentView: View {
         }
     }
 
+    private let ordinePremi = ["Ambo", "Terno", "Quaterna",
+                               "Cinquina", "Tombola"]
+
     private func premiAttuali() -> [String: String] {
         var risultato: [String: String] = [:]
         for giocatore in partita.giocatori {
             for cartella in giocatore.cartelle {
                 for premio in cartella.premi(estratti: partita.estratti) {
-                    // Chiave per giocatore: ogni premio una volta sola
                     risultato["\(giocatore.id)-\(premio)"] =
                         "\(premio)! \(giocatore.nome)"
                 }
@@ -609,14 +611,37 @@ struct ContentView: View {
         return risultato
     }
 
+    // Livelli già raggiunti, compresi quelli più bassi:
+    // fatto il terno, l'ambo non si annuncia più per nessuno
+    private func livelliGiaFatti() -> Set<String> {
+        var livelli: Set<String> = []
+        for chiave in premiAttuali().keys {
+            guard let premio = chiave.split(separator: "-").last,
+                  let indice = ordinePremi.firstIndex(of: String(premio))
+            else { continue }
+            livelli.formUnion(ordinePremi[...indice])
+        }
+        return livelli
+    }
+
     private func controllaPremi() {
         if partita.estratti.isEmpty {
             premiAnnunciati.removeAll()
             return
         }
         let attuali = premiAttuali()
-        var nuovi = attuali.filter { !premiAnnunciati.contains($0.key) }
-        premiAnnunciati.formUnion(attuali.keys)
+        var nuovi = attuali.filter { chiave, _ in
+            guard let premio = chiave.split(separator: "-").last
+            else { return false }
+            return !premiAnnunciati.contains(String(premio))
+        }
+        // Segna come fatti questi livelli e tutti quelli più bassi
+        for chiave in nuovi.keys {
+            guard let premio = chiave.split(separator: "-").last,
+                  let indice = ordinePremi.firstIndex(of: String(premio))
+            else { continue }
+            premiAnnunciati.formUnion(ordinePremi[...indice])
+        }
         // Se è tombola, la cinquina dello stesso giocatore non si dice
         nuovi = nuovi.filter { chiave, _ in
             guard chiave.hasSuffix("-Cinquina") else { return true }
@@ -625,12 +650,11 @@ struct ContentView: View {
             return nuovi[chiaveTombola] == nil
         }
         guard voceAttiva, !nuovi.isEmpty else { return }
-        let ordine = ["Ambo", "Terno", "Quaterna", "Cinquina", "Tombola"]
         let testi = nuovi.sorted { a, b in
-            let livelloA = ordine.firstIndex {
+            let livelloA = ordinePremi.firstIndex {
                 a.key.hasSuffix("-\($0)")
             } ?? 0
-            let livelloB = ordine.firstIndex {
+            let livelloB = ordinePremi.firstIndex {
                 b.key.hasSuffix("-\($0)")
             } ?? 0
             return livelloA < livelloB
