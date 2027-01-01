@@ -34,7 +34,7 @@ let smorfia: [Int: String] = [
 // MARK: - Partita
 
 @MainActor
-final class Partita: ObservableObject {
+final class Partita: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     @Published var estratti: [Int] = []
     @Published var numeroInRotazione: Int?
     @Published var inEstrazione = false
@@ -46,12 +46,15 @@ final class Partita: ObservableObject {
     private var smorfiaPerAutomatica = false
 
     private let synthesizer = AVSpeechSynthesizer()
+    private var codaFrasi: [String] = []
     private let chiaveSalvataggio = "numeriEstratti"
 
     var corrente: Int? { estratti.last }
     var finita: Bool { estratti.count >= 90 }
 
-    init() {
+    override init() {
+        super.init()
+        synthesizer.delegate = self
         if let salvati = UserDefaults.standard.string(forKey: chiaveSalvataggio) {
             estratti = salvati.split(separator: ",").compactMap { Int($0) }
         }
@@ -205,19 +208,36 @@ final class Partita: ObservableObject {
 
     func ripeti(annunciaSmorfia: Bool) {
         guard let corrente else { return }
+        codaFrasi.removeAll()
+        synthesizer.stopSpeaking(at: .immediate)
         parla(numero: corrente, annunciaSmorfia: annunciaSmorfia)
     }
 
     func fermaVoce() {
+        codaFrasi.removeAll()
         synthesizer.stopSpeaking(at: .immediate)
     }
 
+    // Le frasi vanno in fila: prima il numero, poi il premio
     func annuncia(_ testo: String) {
-        synthesizer.stopSpeaking(at: .immediate)
+        codaFrasi.append(testo)
+        if !synthesizer.isSpeaking {
+            parlaProssima()
+        }
+    }
+
+    private func parlaProssima() {
+        guard !codaFrasi.isEmpty else { return }
+        let testo = codaFrasi.removeFirst()
         let frase = AVSpeechUtterance(string: testo)
         frase.voice = AVSpeechSynthesisVoice(language: "it-IT")
         frase.rate = 0.48
         synthesizer.speak(frase)
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                           didFinish utterance: AVSpeechUtterance) {
+        parlaProssima()
     }
 
     private func parla(numero: Int, annunciaSmorfia: Bool) {
@@ -580,7 +600,8 @@ struct ContentView: View {
         for giocatore in partita.giocatori {
             for cartella in giocatore.cartelle {
                 for premio in cartella.premi(estratti: partita.estratti) {
-                    risultato["\(cartella.id)-\(premio)"] =
+                    // Chiave per giocatore: ogni premio una volta sola
+                    risultato["\(giocatore.id)-\(premio)"] =
                         "\(premio)! \(giocatore.nome)"
                 }
             }
@@ -589,11 +610,34 @@ struct ContentView: View {
     }
 
     private func controllaPremi() {
+        if partita.estratti.isEmpty {
+            premiAnnunciati.removeAll()
+            return
+        }
         let attuali = premiAttuali()
-        let nuovi = attuali.filter { !premiAnnunciati.contains($0.key) }
+        var nuovi = attuali.filter { !premiAnnunciati.contains($0.key) }
         premiAnnunciati.formUnion(attuali.keys)
-        if voceAttiva, !nuovi.isEmpty {
-            partita.annuncia(nuovi.values.sorted().joined(separator: ". "))
+        // Se è tombola, la cinquina dello stesso giocatore non si dice
+        nuovi = nuovi.filter { chiave, _ in
+            guard chiave.hasSuffix("-Cinquina") else { return true }
+            let chiaveTombola = String(chiave.dropLast("Cinquina".count))
+                + "Tombola"
+            return nuovi[chiaveTombola] == nil
+        }
+        guard voceAttiva, !nuovi.isEmpty else { return }
+        let ordine = ["Ambo", "Terno", "Quaterna", "Cinquina", "Tombola"]
+        let testi = nuovi.sorted { a, b in
+            let livelloA = ordine.firstIndex {
+                a.key.hasSuffix("-\($0)")
+            } ?? 0
+            let livelloB = ordine.firstIndex {
+                b.key.hasSuffix("-\($0)")
+            } ?? 0
+            return livelloA < livelloB
+        }.map { $0.value }
+        // Un attimo dopo, così il numero viene detto per primo
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            partita.annuncia(testi.joined(separator: ". "))
         }
     }
 
