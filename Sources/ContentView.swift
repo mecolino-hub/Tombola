@@ -372,6 +372,41 @@ struct Cartella: Identifiable, Codable {
         }
     }
 
+    // Le 6 cartelle del cartellone: serie completa, sempre le stesse
+    static func serieCartellone() -> [Cartella] {
+        let schemi = [
+            "111110000001100111110111000",
+            "010111001101100101100100111",
+            "110111000100011101011001110",
+            "101010110010101101011011010",
+            "011011001011100011101000111",
+            "010101011100011110001010111"
+        ]
+        var numeriPerColonna: [[Int]] = (0..<9).map { colonna in
+            switch colonna {
+            case 0: return Array(1...9)
+            case 8: return Array(80...90)
+            default: return Array((colonna * 10)...(colonna * 10 + 9))
+            }
+        }
+        return schemi.enumerated().map { indice, schema in
+            let segni = Array(schema)
+            var celle = Array(repeating: 0, count: 27)
+            for colonna in 0..<9 {
+                let righe = (0..<3).filter { segni[$0 * 9 + colonna] == "1" }
+                let numeri = Array(numeriPerColonna[colonna].prefix(righe.count))
+                numeriPerColonna[colonna].removeFirst(righe.count)
+                for (posizione, riga) in righe.enumerated() {
+                    celle[riga * 9 + colonna] = numeri[posizione]
+                }
+            }
+            var cartella = Cartella(nome: "Cartellone", celle: celle)
+            cartella.id = UUID(
+                uuidString: "00000000-0000-0000-0000-00000000000\(indice + 1)")!
+            return cartella
+        }
+    }
+
     func conteggiRighe(estratti: [Int]) -> [Int] {
         (0..<3).map { riga in
             (0..<9).filter { colonna in
@@ -530,6 +565,9 @@ struct ContentView: View {
     @AppStorage("intervalloAutomatica") private var intervalloAutomatica = 5
     @AppStorage("temaScelto") private var temaScelto = "classica"
     @AppStorage("fineConTombolino") private var fineConTombolino = false
+    @AppStorage("cartelloneInGioco") private var cartelloneInGioco = false
+    @AppStorage("assegnaAmbo") private var assegnaAmbo = true
+    @AppStorage("assegnaQuaterna") private var assegnaQuaterna = true
     @State private var mostraCartelle = false
     @State private var premiAnnunciati: Set<String> = []
     @State private var cartelleTombola: Set<UUID> = []
@@ -579,12 +617,28 @@ struct ContentView: View {
                 partita.annuncia(
                     "La partita è terminata. Iniziate un'altra partita.")
             }
+            if !partitaTerminata && eraTerminata && voceAttiva
+                && !cartelleComplete().isEmpty {
+                partita.annuncia(
+                    "La tombola è stata fatta. Si prosegue per il tombolino.")
+            }
             if partitaTerminata {
                 partita.fermaAutomatica()
             }
         }
         .onChange(of: partita.estratti) { _ in
             controllaPremi()
+        }
+        .onChange(of: cartelloneInGioco) { _ in
+            premiAnnunciati.formUnion(livelliGiaFatti())
+            cartelleTombola.formUnion(cartelleComplete().map { $0.id })
+            aggiornaStatoFine()
+        }
+        .onChange(of: assegnaAmbo) { _ in
+            premiAnnunciati.formUnion(livelliGiaFatti())
+        }
+        .onChange(of: assegnaQuaterna) { _ in
+            premiAnnunciati.formUnion(livelliGiaFatti())
         }
         .onChange(of: intervalloAutomatica) { nuovo in
             partita.intervalloSecondi = nuovo
@@ -600,7 +654,8 @@ struct ContentView: View {
                                          annunciaSmorfia: annunciaSmorfia)
         }
         .sheet(isPresented: $mostraCartelle) {
-            VistaCartelle(partita: partita, tema: tema) {
+            VistaCartelle(partita: partita, tema: tema,
+                          cartelloneInGioco: cartelloneInGioco) {
                 premiAnnunciati.formUnion(livelliGiaFatti())
                 cartelleTombola.formUnion(cartelleComplete().map { $0.id })
                 aggiornaStatoFine()
@@ -617,9 +672,21 @@ struct ContentView: View {
     private let ordinePremi = ["Ambo", "Terno", "Quaterna",
                                "Cinquina", "Tombola"]
 
+    private var giocatoriEffettivi: [Giocatore] {
+        var elenco = partita.giocatori
+        if cartelloneInGioco {
+            elenco.append(Giocatore(
+                id: UUID(uuidString: "00000000-0000-0000-0000-000000000099")!,
+                nome: "Cartellone",
+                cartelle: Cartella.serieCartellone(),
+                senzaDoppioni: true))
+        }
+        return elenco
+    }
+
     private func premiAttuali() -> [String: String] {
         var risultato: [String: String] = [:]
-        for giocatore in partita.giocatori {
+        for giocatore in giocatoriEffettivi {
             for cartella in giocatore.cartelle {
                 for premio in cartella.premi(estratti: partita.estratti) {
                     risultato["\(giocatore.id)-\(premio)"] =
@@ -645,7 +712,7 @@ struct ContentView: View {
 
     private func cartelleComplete() -> [(id: UUID, nome: String)] {
         var risultato: [(id: UUID, nome: String)] = []
-        for giocatore in partita.giocatori {
+        for giocatore in giocatoriEffettivi {
             for cartella in giocatore.cartelle {
                 let numeri = cartella.celle.filter { $0 != 0 }
                 if numeri.allSatisfy({ partita.estratti.contains($0) }) {
@@ -660,6 +727,31 @@ struct ContentView: View {
         let soglia = fineConTombolino ? 2 : 1
         partitaTerminata = partita.estratti.count >= 90
             || cartelleComplete().count >= soglia
+    }
+
+    private func premioAssegnato(_ premio: String) -> Bool {
+        switch premio {
+        case "Ambo": return assegnaAmbo
+        case "Quaterna": return assegnaQuaterna
+        default: return true
+        }
+    }
+
+    private func fraseProseguimento(dopo premio: String) -> String? {
+        guard let indice = ordinePremi.firstIndex(of: premio) else {
+            return nil
+        }
+        guard let prossimo = ordinePremi[(indice + 1)...]
+            .first(where: { premioAssegnato($0) }) else { return nil }
+        let articoli = ["Ambo": "L'ambo", "Terno": "Il terno",
+                        "Quaterna": "La quaterna",
+                        "Cinquina": "La cinquina",
+                        "Tombola": "La tombola"]
+        let fatto = (premio == "Quaterna" || premio == "Cinquina"
+                     || premio == "Tombola") ? "è stata fatta"
+            : "è stato fatto"
+        return "\(articoli[premio] ?? premio) \(fatto). "
+            + "Si prosegue per \(articoli[prossimo]?.lowercased() ?? prossimo.lowercased())."
     }
 
     private func controllaPremi() {
@@ -697,6 +789,11 @@ struct ContentView: View {
         let giaComplete = cartelleTombola.count
         cartelleTombola.formUnion(complete.map { $0.id })
         nuovi = nuovi.filter { !$0.key.hasSuffix("-Tombola") }
+        nuovi = nuovi.filter { chiave, _ in
+            guard let premio = chiave.split(separator: "-").last
+            else { return false }
+            return premioAssegnato(String(premio))
+        }
         var testiPremi: [String] = []
         for (indice, completata) in nuoveComplete.enumerated() {
             let posizione = giaComplete + indice
@@ -718,6 +815,22 @@ struct ContentView: View {
             return livelloA < livelloB
         }.map { $0.value }
         testi.append(contentsOf: testiPremi)
+        let livelliNuovi = nuovi.keys.compactMap {
+            $0.split(separator: "-").last.map(String.init)
+        }
+        if nuoveComplete.isEmpty,
+           let piuAlto = livelliNuovi.max(by: {
+               (ordinePremi.firstIndex(of: $0) ?? 0)
+                   < (ordinePremi.firstIndex(of: $1) ?? 0)
+           }),
+           let frase = fraseProseguimento(dopo: piuAlto) {
+            testi.append(frase)
+        }
+        if fineConTombolino && !partitaTerminata
+            && giaComplete == 0 && !nuoveComplete.isEmpty {
+            testi.append(
+                "La tombola è stata fatta. Si prosegue per il tombolino.")
+        }
         if partitaTerminata && !eraTerminata {
             testi.append(
                 "La partita è terminata. Iniziate un'altra partita.")
@@ -740,6 +853,17 @@ struct ContentView: View {
                 mostraCartelle = true
             } label: {
                 Image(systemName: "rectangle.grid.3x2.fill")
+                    .font(.system(size: 16))
+                    .foregroundColor(tema.testo)
+                    .frame(width: 38, height: 32)
+                    .background(tema.superficie)
+                    .clipShape(Capsule())
+            }
+            Menu {
+                Toggle("Assegna ambo", isOn: $assegnaAmbo)
+                Toggle("Assegna quaterna", isOn: $assegnaQuaterna)
+            } label: {
+                Image(systemName: "trophy.fill")
                     .font(.system(size: 16))
                     .foregroundColor(tema.testo)
                     .frame(width: 38, height: 32)
@@ -916,11 +1040,12 @@ struct ContentView: View {
     }
 
     private var interruttori: some View {
-        HStack(spacing: 20) {
+        HStack(spacing: 14) {
             Toggle("Voce", isOn: $voceAttiva)
             Toggle("Smorfia", isOn: $annunciaSmorfia)
+            Toggle("Cartellone", isOn: $cartelloneInGioco)
         }
-        .font(.system(size: 16, weight: .medium))
+        .font(.system(size: 15, weight: .medium))
         .foregroundColor(tema.testo)
         .tint(tema.accento)
     }
@@ -1015,6 +1140,7 @@ struct CondivisioneView: UIViewControllerRepresentable {
 struct VistaCartelle: View {
     @ObservedObject var partita: Partita
     let tema: TemaTombola
+    let cartelloneInGioco: Bool
     var onAggiungi: () -> Void
 
     @Environment(\.dismiss) private var chiudi
@@ -1031,7 +1157,7 @@ struct VistaCartelle: View {
     var body: some View {
         NavigationView {
             Group {
-                if partita.giocatori.isEmpty {
+                if partita.giocatori.isEmpty && !cartelloneInGioco {
                     VStack(spacing: 12) {
                         Image(systemName: "person.2")
                             .font(.system(size: 44))
@@ -1043,6 +1169,39 @@ struct VistaCartelle: View {
                     }
                 } else {
                     List {
+                        if cartelloneInGioco {
+                            Section {
+                                ForEach(Array(Cartella.serieCartellone()
+                                    .enumerated()),
+                                        id: \.element.id) { indice, cartella in
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        HStack {
+                                            Text("Cartella \(indice + 1)")
+                                                .font(.subheadline.bold())
+                                            Spacer()
+                                            ForEach(cartella.premi(
+                                                estratti: partita.estratti),
+                                                    id: \.self) { premio in
+                                                Text(premio)
+                                                    .font(.caption.bold())
+                                                    .padding(.horizontal, 8)
+                                                    .padding(.vertical, 3)
+                                                    .background(tema.accento)
+                                                    .foregroundColor(tema.accentoTesto)
+                                                    .clipShape(Capsule())
+                                            }
+                                        }
+                                        griglia(cartella)
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                            } header: {
+                                Text("Cartellone · 6 cartelle")
+                                    .font(.headline)
+                                    .foregroundColor(.primary)
+                                    .textCase(nil)
+                            }
+                        }
                         ForEach(partita.giocatori) { giocatore in
                             Section {
                                 Toggle("Senza doppioni", isOn: Binding(
