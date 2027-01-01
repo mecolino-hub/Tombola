@@ -559,6 +559,8 @@ struct ContentView: View {
     @State private var premiAnnunciati: Set<String> = []
     @State private var cartelleTombola: Set<UUID> = []
     @State private var partitaTerminata = false
+    @State private var storico: [VoceStorico] = []
+    @State private var mostraStorico = false
 
     private var tema: TemaTombola {
         TemaTombola.tutti.first { $0.id == temaScelto } ?? TemaTombola.tutti[0]
@@ -639,6 +641,9 @@ struct ContentView: View {
             if !attiva { partita.fermaVoce() }
             partita.aggiornaImpostazioni(voceAttiva: voceAttiva,
                                          annunciaSmorfia: annunciaSmorfia)
+        }
+        .sheet(isPresented: $mostraStorico) {
+            StoricoView(storico: storico, tema: tema)
         }
         .sheet(isPresented: $mostraCartelle) {
             VistaCartelle(partita: partita, tema: tema,
@@ -746,6 +751,7 @@ struct ContentView: View {
             premiAnnunciati.removeAll()
             cartelleTombola.removeAll()
             partitaTerminata = false
+            storico.removeAll()
             return
         }
         let attuali = premiAttuali()
@@ -822,6 +828,29 @@ struct ContentView: View {
             testi.append(
                 "La partita è terminata. Iniziate un'altra partita.")
         }
+        let numeroCorrente = partita.corrente ?? 0
+        for (chiave, testo) in nuovi.sorted(by: { a, b in
+            let livelloA = ordinePremi.firstIndex {
+                a.key.hasSuffix("-\($0)")
+            } ?? 0
+            let livelloB = ordinePremi.firstIndex {
+                b.key.hasSuffix("-\($0)")
+            } ?? 0
+            return livelloA < livelloB
+        }) {
+            let premio = chiave.split(separator: "-").last.map(String.init)
+                ?? ""
+            let nome = testo.components(separatedBy: "! ")
+                .dropFirst().joined(separator: "! ")
+            storico.append(VoceStorico(premio: premio, nome: nome,
+                                       numero: numeroCorrente))
+        }
+        for (indice, completata) in nuoveComplete.enumerated() {
+            let posizione = giaComplete + indice
+            storico.append(VoceStorico(
+                premio: posizione == 0 ? "Tombola" : "Tombolino",
+                nome: completata.nome, numero: numeroCorrente))
+        }
         guard voceAttiva, !testi.isEmpty else { return }
         // Un attimo dopo, così il numero viene detto per primo
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
@@ -836,6 +865,16 @@ struct ContentView: View {
                 .tracking(2)
                 .foregroundColor(tema.accento)
             Spacer()
+            Button {
+                mostraStorico = true
+            } label: {
+                Image(systemName: "list.bullet.rectangle.fill")
+                    .font(.system(size: 16))
+                    .foregroundColor(tema.testo)
+                    .frame(width: 38, height: 32)
+                    .background(tema.superficie)
+                    .clipShape(Capsule())
+            }
             Button {
                 mostraCartelle = true
             } label: {
@@ -1184,6 +1223,64 @@ struct ContentView: View {
 
 
 // MARK: - Schermata cartelle
+
+struct VoceStorico: Identifiable {
+    let id = UUID()
+    let premio: String
+    let nome: String
+    let numero: Int
+}
+
+struct StoricoView: View {
+    let storico: [VoceStorico]
+    let tema: TemaTombola
+    @Environment(\.dismiss) private var chiudi
+
+    var body: some View {
+        NavigationView {
+            Group {
+                if storico.isEmpty {
+                    VStack(spacing: 12) {
+                        Image(systemName: "trophy")
+                            .font(.system(size: 44))
+                        Text("Nessuna vincita")
+                            .font(.headline)
+                        Text("Le vincite della partita compariranno qui.")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                } else {
+                    List(storico) { voce in
+                        HStack(spacing: 12) {
+                            Text(voce.premio)
+                                .font(.subheadline.bold())
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(tema.accento)
+                                .foregroundColor(tema.accentoTesto)
+                                .clipShape(Capsule())
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(voce.nome)
+                                    .font(.headline)
+                                Text("con il numero \(voce.numero)")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+            .navigationTitle("Storico vincite")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Chiudi") { chiudi() }
+                }
+            }
+        }
+    }
+}
 
 struct ElementoCondivisione: Identifiable {
     let id = UUID()
