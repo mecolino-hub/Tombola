@@ -39,6 +39,7 @@ final class Partita: ObservableObject {
     @Published var numeroInRotazione: Int?
     @Published var inEstrazione = false
     @Published var automaticaAttiva = false
+    @Published var cartelle: [Cartella] = []
     var intervalloSecondi = 5
     private var compitoAutomatico: Task<Void, Never>?
     private var vocePerAutomatica = true
@@ -54,6 +55,31 @@ final class Partita: ObservableObject {
         if let salvati = UserDefaults.standard.string(forKey: chiaveSalvataggio) {
             estratti = salvati.split(separator: ",").compactMap { Int($0) }
         }
+        if let dati = UserDefaults.standard.data(forKey: "cartelleSalvate"),
+           let salvate = try? JSONDecoder().decode([Cartella].self, from: dati) {
+            cartelle = salvate
+        }
+    }
+
+    private func salvaCartelle() {
+        if let dati = try? JSONEncoder().encode(cartelle) {
+            UserDefaults.standard.set(dati, forKey: "cartelleSalvate")
+        }
+    }
+
+    func aggiungiCartella(nome: String) {
+        cartelle.append(Cartella.genera(nome: nome))
+        salvaCartelle()
+    }
+
+    func eliminaCartelle(atOffsets offsets: IndexSet) {
+        cartelle.remove(atOffsets: offsets)
+        salvaCartelle()
+    }
+
+    func eliminaCartella(id: UUID) {
+        cartelle.removeAll { $0.id == id }
+        salvaCartelle()
     }
 
     private func salva() {
@@ -139,16 +165,111 @@ final class Partita: ObservableObject {
         synthesizer.stopSpeaking(at: .immediate)
     }
 
-    private func parla(numero: Int, annunciaSmorfia: Bool) {
+    func annuncia(_ testo: String) {
         synthesizer.stopSpeaking(at: .immediate)
-        var testo = "Numero \(numero)"
-        if annunciaSmorfia, let nome = smorfia[numero] {
-            testo += ". \(nome)"
-        }
         let frase = AVSpeechUtterance(string: testo)
         frase.voice = AVSpeechSynthesisVoice(language: "it-IT")
         frase.rate = 0.48
         synthesizer.speak(frase)
+    }
+
+    private func parla(numero: Int, annunciaSmorfia: Bool) {
+        var testo = "Numero \(numero)"
+        if annunciaSmorfia, let nome = smorfia[numero] {
+            testo += ". \(nome)"
+        }
+        annuncia(testo)
+    }
+}
+
+
+// MARK: - Cartelle
+
+struct Cartella: Identifiable, Codable {
+    var id = UUID()
+    var nome: String
+    var celle: [Int]
+
+    static func genera(nome: String) -> Cartella {
+        var conteggi = Array(repeating: 1, count: 9)
+        var extra = 6
+        while extra > 0 {
+            let colonna = Int.random(in: 0..<9)
+            if conteggi[colonna] < 3 {
+                conteggi[colonna] += 1
+                extra -= 1
+            }
+        }
+        func combinazioni(_ elementi: [Int], _ k: Int) -> [[Int]] {
+            if k == 0 { return [[]] }
+            guard let primo = elementi.first else { return [] }
+            let resto = Array(elementi.dropFirst())
+            return combinazioni(resto, k - 1).map { [primo] + $0 }
+                + combinazioni(resto, k)
+        }
+        func assegna(colonna: Int, capacita: [Int],
+                     scelte: [[Int]]) -> [[Int]]? {
+            if colonna == 9 {
+                return capacita.allSatisfy { $0 == 0 } ? scelte : nil
+            }
+            let possibili = combinazioni([0, 1, 2], conteggi[colonna])
+                .filter { subset in subset.allSatisfy { capacita[$0] > 0 } }
+                .shuffled()
+            for subset in possibili {
+                var nuovaCapacita = capacita
+                for riga in subset { nuovaCapacita[riga] -= 1 }
+                let colonneRestanti = 9 - colonna - 1
+                if nuovaCapacita.contains(where: { $0 > colonneRestanti }) {
+                    continue
+                }
+                if let risultato = assegna(colonna: colonna + 1,
+                                           capacita: nuovaCapacita,
+                                           scelte: scelte + [subset]) {
+                    return risultato
+                }
+            }
+            return nil
+        }
+        let righe = assegna(colonna: 0, capacita: [5, 5, 5], scelte: [])
+            ?? Array(repeating: [0], count: 9)
+        var celle = Array(repeating: 0, count: 27)
+        for colonna in 0..<9 {
+            let intervallo: ClosedRange<Int>
+            switch colonna {
+            case 0: intervallo = 1...9
+            case 8: intervallo = 80...90
+            default: intervallo = (colonna * 10)...(colonna * 10 + 9)
+            }
+            let numeri = Array(intervallo).shuffled()
+                .prefix(conteggi[colonna]).sorted()
+            for (indice, riga) in righe[colonna].sorted().enumerated() {
+                celle[riga * 9 + colonna] = numeri[indice]
+            }
+        }
+        return Cartella(nome: nome, celle: celle)
+    }
+
+    func conteggiRighe(estratti: [Int]) -> [Int] {
+        (0..<3).map { riga in
+            (0..<9).filter { colonna in
+                let numero = celle[riga * 9 + colonna]
+                return numero != 0 && estratti.contains(numero)
+            }.count
+        }
+    }
+
+    func premi(estratti: [Int]) -> [String] {
+        let etichette = [2: "Ambo", 3: "Terno", 4: "Quaterna", 5: "Cinquina"]
+        var risultato: [String] = []
+        for conteggio in conteggiRighe(estratti: estratti) {
+            if let etichetta = etichette[conteggio] {
+                risultato.append(etichetta)
+            }
+        }
+        if conteggiRighe(estratti: estratti).reduce(0, +) == 15 {
+            risultato.append("Tombola")
+        }
+        return risultato
     }
 }
 
@@ -278,6 +399,8 @@ struct ContentView: View {
     @State private var mostraConfermaNuova = false
     @AppStorage("intervalloAutomatica") private var intervalloAutomatica = 5
     @AppStorage("temaScelto") private var temaScelto = "classica"
+    @State private var mostraCartelle = false
+    @State private var premiAnnunciati: Set<String> = []
 
     private var tema: TemaTombola {
         TemaTombola.tutti.first { $0.id == temaScelto } ?? TemaTombola.tutti[0]
@@ -311,6 +434,10 @@ struct ContentView: View {
             partita.intervalloSecondi = intervalloAutomatica
             partita.aggiornaImpostazioni(voceAttiva: voceAttiva,
                                          annunciaSmorfia: annunciaSmorfia)
+            premiAnnunciati = Set(premiAttuali().keys)
+        }
+        .onChange(of: partita.estratti) { _ in
+            controllaPremi()
         }
         .onChange(of: intervalloAutomatica) { nuovo in
             partita.intervalloSecondi = nuovo
@@ -325,6 +452,11 @@ struct ContentView: View {
             partita.aggiornaImpostazioni(voceAttiva: voceAttiva,
                                          annunciaSmorfia: annunciaSmorfia)
         }
+        .sheet(isPresented: $mostraCartelle) {
+            VistaCartelle(partita: partita, tema: tema) {
+                premiAnnunciati.formUnion(premiAttuali().keys)
+            }
+        }
         .alert("Nuova partita?", isPresented: $mostraConfermaNuova) {
             Button("Annulla", role: .cancel) { }
             Button("Ricomincia", role: .destructive) { partita.nuova() }
@@ -333,13 +465,43 @@ struct ContentView: View {
         }
     }
 
+    private func premiAttuali() -> [String: String] {
+        var risultato: [String: String] = [:]
+        for cartella in partita.cartelle {
+            for premio in cartella.premi(estratti: partita.estratti) {
+                risultato["\(cartella.id)-\(premio)"] =
+                    "\(premio)! \(cartella.nome)"
+            }
+        }
+        return risultato
+    }
+
+    private func controllaPremi() {
+        let attuali = premiAttuali()
+        let nuovi = attuali.filter { !premiAnnunciati.contains($0.key) }
+        premiAnnunciati.formUnion(attuali.keys)
+        if voceAttiva, !nuovi.isEmpty {
+            partita.annuncia(nuovi.values.sorted().joined(separator: ". "))
+        }
+    }
+
     private var intestazione: some View {
         HStack {
             Text("TOMBOLA")
-                .font(.system(size: 30, weight: .heavy, design: .rounded))
-                .tracking(4)
+                .font(.system(size: 26, weight: .heavy, design: .rounded))
+                .tracking(2)
                 .foregroundColor(tema.accento)
             Spacer()
+            Button {
+                mostraCartelle = true
+            } label: {
+                Image(systemName: "rectangle.grid.3x2.fill")
+                    .font(.system(size: 16))
+                    .foregroundColor(tema.testo)
+                    .frame(width: 38, height: 32)
+                    .background(tema.superficie)
+                    .clipShape(Capsule())
+            }
             Menu {
                 ForEach(TemaTombola.tutti) { t in
                     Button {
@@ -572,3 +734,160 @@ struct ContentView: View {
             .cornerRadius(7)
     }
 }
+
+
+// MARK: - Schermata cartelle
+
+struct ElementoCondivisione: Identifiable {
+    let id = UUID()
+    let testo: String
+}
+
+struct CondivisioneView: UIViewControllerRepresentable {
+    let testo: String
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [testo],
+                                 applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController,
+                                context: Context) { }
+}
+
+struct VistaCartelle: View {
+    @ObservedObject var partita: Partita
+    let tema: TemaTombola
+    var onAggiungi: () -> Void
+
+    @Environment(\.dismiss) private var chiudi
+    @State private var mostraAggiungi = false
+    @State private var nomeNuovo = ""
+    @State private var daCondividere: ElementoCondivisione?
+
+    var body: some View {
+        NavigationView {
+            Group {
+                if partita.cartelle.isEmpty {
+                    VStack(spacing: 12) {
+                        Image(systemName: "rectangle.grid.3x2")
+                            .font(.system(size: 44))
+                        Text("Nessuna cartella")
+                            .font(.headline)
+                        Text("Tocca + per aggiungere il primo giocatore.")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                } else {
+                    List {
+                        ForEach(partita.cartelle) { cartella in
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text(cartella.nome)
+                                        .font(.headline)
+                                    Spacer()
+                                    ForEach(cartella.premi(
+                                        estratti: partita.estratti),
+                                            id: \.self) { premio in
+                                        Text(premio)
+                                            .font(.caption.bold())
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(tema.accento)
+                                            .foregroundColor(tema.accentoTesto)
+                                            .clipShape(Capsule())
+                                    }
+                                    Button {
+                                        daCondividere = ElementoCondivisione(
+                                            testo: testoCondivisione(cartella))
+                                    } label: {
+                                        Image(systemName: "square.and.arrow.up")
+                                    }
+                                    .buttonStyle(.borderless)
+                                    Button(role: .destructive) {
+                                        partita.eliminaCartella(id: cartella.id)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                                griglia(cartella)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        .onDelete { partita.eliminaCartelle(atOffsets: $0) }
+                    }
+                }
+            }
+            .navigationTitle("Cartelle (\(partita.cartelle.count))")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Chiudi") { chiudi() }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        nomeNuovo = ""
+                        mostraAggiungi = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                }
+            }
+            .alert("Nuovo giocatore", isPresented: $mostraAggiungi) {
+                TextField("Nome", text: $nomeNuovo)
+                Button("Annulla", role: .cancel) { }
+                Button("Aggiungi") {
+                    let nome = nomeNuovo.trimmingCharacters(
+                        in: .whitespaces)
+                    partita.aggiungiCartella(
+                        nome: nome.isEmpty
+                            ? "Giocatore \(partita.cartelle.count + 1)"
+                            : nome)
+                    onAggiungi()
+                }
+            } message: {
+                Text("Viene generata una cartella nuova.")
+            }
+            .sheet(item: $daCondividere) { elemento in
+                CondivisioneView(testo: elemento.testo)
+            }
+        }
+    }
+
+    private func griglia(_ cartella: Cartella) -> some View {
+        VStack(spacing: 3) {
+            ForEach(0..<3, id: \.self) { riga in
+                HStack(spacing: 3) {
+                    ForEach(0..<9, id: \.self) { colonna in
+                        cella(cartella.celle[riga * 9 + colonna])
+                    }
+                }
+            }
+        }
+    }
+
+    private func cella(_ numero: Int) -> some View {
+        let segnato = numero != 0 && partita.estratti.contains(numero)
+        let ultimo = numero != 0 && numero == partita.corrente
+        return Text(numero == 0 ? "" : "\(numero)")
+            .font(.system(size: 15, weight: .bold, design: .rounded))
+            .foregroundColor(ultimo ? tema.evidenziaTesto
+                             : (segnato ? tema.estrattoTesto : tema.testo))
+            .frame(maxWidth: .infinity)
+            .frame(height: 36)
+            .background(ultimo ? tema.evidenzia
+                        : (segnato ? tema.estratto : tema.superficie))
+            .cornerRadius(6)
+    }
+
+    private func testoCondivisione(_ cartella: Cartella) -> String {
+        let numeri = cartella.celle.map(String.init).joined(separator: ",")
+        let consentiti = CharacterSet.alphanumerics
+            .union(CharacterSet(charactersIn: "-_."))
+        let nome = cartella.nome.addingPercentEncoding(
+            withAllowedCharacters: consentiti) ?? "Giocatore"
+        let link = "https://mecolino-hub.github.io/Tombola/"
+            + "?c=\(numeri)&n=\(nome)"
+        return "La tua cartella della Tombola, \(cartella.nome):\n"
+            + "\(link)\nTocca i numeri quando escono."
+    }
+}
+
