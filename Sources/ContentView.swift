@@ -529,8 +529,11 @@ struct ContentView: View {
     @State private var mostraConfermaNuova = false
     @AppStorage("intervalloAutomatica") private var intervalloAutomatica = 5
     @AppStorage("temaScelto") private var temaScelto = "classica"
+    @AppStorage("fineConTombolino") private var fineConTombolino = false
     @State private var mostraCartelle = false
     @State private var premiAnnunciati: Set<String> = []
+    @State private var cartelleTombola: Set<UUID> = []
+    @State private var partitaTerminata = false
 
     private var tema: TemaTombola {
         TemaTombola.tutti.first { $0.id == temaScelto } ?? TemaTombola.tutti[0]
@@ -552,6 +555,7 @@ struct ContentView: View {
                 pulsantiSecondari
                 rigaAutomatica
                 interruttori
+                rigaFinePartita
                 ultimiEstratti
                 tabellone
             }
@@ -565,6 +569,19 @@ struct ContentView: View {
             partita.aggiornaImpostazioni(voceAttiva: voceAttiva,
                                          annunciaSmorfia: annunciaSmorfia)
             premiAnnunciati = livelliGiaFatti()
+            cartelleTombola = Set(cartelleComplete().map { $0.id })
+            aggiornaStatoFine()
+        }
+        .onChange(of: fineConTombolino) { _ in
+            let eraTerminata = partitaTerminata
+            aggiornaStatoFine()
+            if partitaTerminata && !eraTerminata && voceAttiva {
+                partita.annuncia(
+                    "La partita è terminata. Iniziate un'altra partita.")
+            }
+            if partitaTerminata {
+                partita.fermaAutomatica()
+            }
         }
         .onChange(of: partita.estratti) { _ in
             controllaPremi()
@@ -585,6 +602,8 @@ struct ContentView: View {
         .sheet(isPresented: $mostraCartelle) {
             VistaCartelle(partita: partita, tema: tema) {
                 premiAnnunciati.formUnion(livelliGiaFatti())
+                cartelleTombola.formUnion(cartelleComplete().map { $0.id })
+                aggiornaStatoFine()
             }
         }
         .alert("Nuova partita?", isPresented: $mostraConfermaNuova) {
@@ -624,9 +643,30 @@ struct ContentView: View {
         return livelli
     }
 
+    private func cartelleComplete() -> [(id: UUID, nome: String)] {
+        var risultato: [(id: UUID, nome: String)] = []
+        for giocatore in partita.giocatori {
+            for cartella in giocatore.cartelle {
+                let numeri = cartella.celle.filter { $0 != 0 }
+                if numeri.allSatisfy({ partita.estratti.contains($0) }) {
+                    risultato.append((id: cartella.id, nome: giocatore.nome))
+                }
+            }
+        }
+        return risultato
+    }
+
+    private func aggiornaStatoFine() {
+        let soglia = fineConTombolino ? 2 : 1
+        partitaTerminata = partita.estratti.count >= 90
+            || cartelleComplete().count >= soglia
+    }
+
     private func controllaPremi() {
         if partita.estratti.isEmpty {
             premiAnnunciati.removeAll()
+            cartelleTombola.removeAll()
+            partitaTerminata = false
             return
         }
         let attuali = premiAttuali()
@@ -649,8 +689,26 @@ struct ContentView: View {
                 + "Tombola"
             return nuovi[chiaveTombola] == nil
         }
-        guard voceAttiva, !nuovi.isEmpty else { return }
-        let testi = nuovi.sorted { a, b in
+        // Tombola e tombolino: prima e seconda cartella completata
+        let complete = cartelleComplete()
+        let nuoveComplete = complete.filter {
+            !cartelleTombola.contains($0.id)
+        }
+        let giaComplete = cartelleTombola.count
+        cartelleTombola.formUnion(complete.map { $0.id })
+        nuovi = nuovi.filter { !$0.key.hasSuffix("-Tombola") }
+        var testiPremi: [String] = []
+        for (indice, completata) in nuoveComplete.enumerated() {
+            let posizione = giaComplete + indice
+            let etichetta = posizione == 0 ? "Tombola" : "Tombolino"
+            testiPremi.append("\(etichetta)! \(completata.nome)")
+        }
+        let eraTerminata = partitaTerminata
+        aggiornaStatoFine()
+        if partitaTerminata {
+            partita.fermaAutomatica()
+        }
+        var testi = nuovi.sorted { a, b in
             let livelloA = ordinePremi.firstIndex {
                 a.key.hasSuffix("-\($0)")
             } ?? 0
@@ -659,6 +717,12 @@ struct ContentView: View {
             } ?? 0
             return livelloA < livelloB
         }.map { $0.value }
+        testi.append(contentsOf: testiPremi)
+        if partitaTerminata && !eraTerminata {
+            testi.append(
+                "La partita è terminata. Iniziate un'altra partita.")
+        }
+        guard voceAttiva, !testi.isEmpty else { return }
         // Un attimo dopo, così il numero viene detto per primo
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             partita.annuncia(testi.joined(separator: ". "))
@@ -731,7 +795,9 @@ struct ContentView: View {
 
     private var didascalia: some View {
         Group {
-            if partita.inEstrazione {
+            if partitaTerminata {
+                Text("Partita terminata")
+            } else if partita.inEstrazione {
                 Text("…")
             } else if let corrente = partita.corrente {
                 Text("\(corrente) · \(smorfia[corrente] ?? "")")
@@ -750,7 +816,7 @@ struct ContentView: View {
             partita.estrai(voceAttiva: voceAttiva,
                            annunciaSmorfia: annunciaSmorfia)
         } label: {
-            Text(partita.finita ? "PARTITA FINITA" : "ESTRAI NUMERO")
+            Text(partitaTerminata || partita.finita ? "PARTITA FINITA" : "ESTRAI NUMERO")
                 .font(.system(size: 21, weight: .heavy, design: .rounded))
                 .foregroundColor(tema.accentoTesto)
                 .frame(maxWidth: .infinity)
@@ -758,8 +824,8 @@ struct ContentView: View {
                 .background(tema.accento)
                 .cornerRadius(14)
         }
-        .disabled(partita.inEstrazione || partita.finita || partita.automaticaAttiva)
-        .opacity(partita.inEstrazione || partita.finita || partita.automaticaAttiva ? 0.55 : 1.0)
+        .disabled(partita.inEstrazione || partitaTerminata || partita.finita || partita.automaticaAttiva)
+        .opacity(partita.inEstrazione || partitaTerminata || partita.finita || partita.automaticaAttiva ? 0.55 : 1.0)
     }
 
     private var pulsantiSecondari: some View {
@@ -769,7 +835,7 @@ struct ContentView: View {
                 partita.ripeti(annunciaSmorfia: annunciaSmorfia)
             }
             pulsanteSecondario(titolo: "Annulla", icona: "arrow.uturn.backward",
-                               disabilitato: partita.estratti.isEmpty || partita.inEstrazione) {
+                               disabilitato: partita.estratti.isEmpty || partita.inEstrazione || partitaTerminata) {
                 partita.annullaUltimo()
             }
             pulsanteSecondario(titolo: "Nuova", icona: "arrow.counterclockwise",
@@ -823,8 +889,8 @@ struct ContentView: View {
                 .background(partita.automaticaAttiva ? tema.evidenzia : tema.accento)
                 .cornerRadius(12)
             }
-            .disabled(partita.finita)
-            .opacity(partita.finita ? 0.4 : 1.0)
+            .disabled(partitaTerminata || partita.finita)
+            .opacity(partitaTerminata || partita.finita ? 0.4 : 1.0)
 
             HStack(spacing: 2) {
                 Button {
@@ -857,6 +923,19 @@ struct ContentView: View {
         .font(.system(size: 16, weight: .medium))
         .foregroundColor(tema.testo)
         .tint(tema.accento)
+    }
+
+    private var rigaFinePartita: some View {
+        HStack(spacing: 10) {
+            Text("Fine partita:")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundColor(tema.testo)
+            Picker("Fine partita", selection: $fineConTombolino) {
+                Text("Tombola").tag(false)
+                Text("Tombolino").tag(true)
+            }
+            .pickerStyle(.segmented)
+        }
     }
 
     private var ultimiEstratti: some View {
